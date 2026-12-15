@@ -44,7 +44,7 @@ class _SplitPageState extends State<SplitPage> {
     return Consumer<SplitViewModel>(
       builder: (context, splitVM, child) {
         if (splitVM.isLoading && splitVM.splitExpenses.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: LoadingIndicator());
         }
 
         // Partner profiles ordered with split-expense partners above others

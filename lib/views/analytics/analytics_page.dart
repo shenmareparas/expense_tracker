@@ -333,7 +333,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         final transactions = _transformedTransactions;
 
         if (viewModel.isLoading && transactions.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: LoadingIndicator());
         }
 
         if (viewModel.errorMessage != null && transactions.isEmpty) {

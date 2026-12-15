@@ -237,7 +237,7 @@ class _UpdatePasswordPageState extends State<UpdatePasswordPage> {
                   Consumer<AuthViewModel>(
                     builder: (context, authState, child) {
                       if (authState.isLoading) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const Center(child: LoadingIndicator());
                       }
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

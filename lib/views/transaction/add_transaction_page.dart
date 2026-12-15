@@ -351,7 +351,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                 (isSaving: vm.isSaving, isLoading: vm.isLoading),
             builder: (context, state, _) {
               return state.isLoading && !state.isSaving
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: LoadingIndicator())
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                       children: [

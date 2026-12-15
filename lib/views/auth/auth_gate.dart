@@ -24,9 +24,7 @@ class AuthGate extends StatelessWidget {
       stream: context.read<AuthViewModel>().authStateChanges,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const Scaffold(body: Center(child: LoadingIndicator()));
         }
 
         final isAuthenticated = snapshot.data ?? false;

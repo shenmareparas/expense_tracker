@@ -241,7 +241,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   Consumer<AuthViewModel>(
                     builder: (context, authState, child) {
                       if (authState.isLoading) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const Center(child: LoadingIndicator());
                       }
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

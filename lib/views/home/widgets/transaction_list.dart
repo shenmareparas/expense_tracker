@@ -114,7 +114,7 @@ class _TransactionListViewState extends State<TransactionListView> {
     return Consumer2<TransactionViewModel, SplitViewModel>(
       builder: (context, viewModel, splitViewModel, child) {
         if (viewModel.isLoading && viewModel.transactions.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: LoadingIndicator());
         }
 
         if (viewModel.errorMessage != null && viewModel.transactions.isEmpty) {
@@ -160,7 +160,7 @@ class _TransactionListViewState extends State<TransactionListView> {
                 if (viewModel.isLoadingMore) {
                   return const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: Center(child: LoadingIndicator()),
                   );
                 }
                 // Extra space for FAB

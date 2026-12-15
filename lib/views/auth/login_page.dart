@@ -221,7 +221,7 @@ class _LoginPageState extends State<LoginPage> {
                   Consumer<AuthViewModel>(
                     builder: (context, authState, child) {
                       if (authState.isLoading) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const Center(child: LoadingIndicator());
                       }
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

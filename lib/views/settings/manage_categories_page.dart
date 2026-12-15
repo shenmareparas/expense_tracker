@@ -192,7 +192,7 @@ class _ManageCategoriesPageState extends State<ManageCategoriesPage> {
         body: Consumer<CategoryViewModel>(
           builder: (context, viewModel, child) {
             if (viewModel.isLoading && viewModel.categories.isEmpty) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: LoadingIndicator());
             }
 
             final expenses =

@@ -54,6 +54,9 @@ class MyApp extends StatelessWidget {
               final lightTheme = ThemeData(
                 fontFamily: 'Roboto',
                 colorScheme: lightColorScheme,
+                typography: Typography.material2025(
+                  colorScheme: lightColorScheme,
+                ),
                 useMaterial3: true,
                 appBarTheme: const AppBarTheme(
                   centerTitle: true,
@@ -73,6 +76,9 @@ class MyApp extends StatelessWidget {
                 brightness: Brightness.dark,
                 scaffoldBackgroundColor: Colors.black,
                 colorScheme: darkColorScheme,
+                typography: Typography.material2025(
+                  colorScheme: darkColorScheme,
+                ),
                 appBarTheme: const AppBarTheme(
                   centerTitle: true,
                   elevation: 0,
