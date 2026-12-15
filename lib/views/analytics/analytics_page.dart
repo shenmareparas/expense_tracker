@@ -256,11 +256,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
       for (final t in transactions) {
         if (type == 'net' || t.type == type) {
-          final transactionMonth = DateTime(
-            t.transactionDate.year,
-            t.transactionDate.month,
-            1,
-          );
+          final localDate = t.transactionDate.toLocal();
+          final transactionMonth = DateTime(localDate.year, localDate.month, 1);
           if (dailyMap.containsKey(transactionMonth)) {
             final double value = type == 'net'
                 ? (t.type == 'income' ? t.amount : -t.amount)
@@ -279,10 +276,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
       for (final t in transactions) {
         if (type == 'net' || t.type == type) {
+          final localDate = t.transactionDate.toLocal();
           final dateKey = DateTime(
-            t.transactionDate.year,
-            t.transactionDate.month,
-            t.transactionDate.day,
+            localDate.year,
+            localDate.month,
+            localDate.day,
           );
           if (dailyMap.containsKey(dateKey)) {
             final double value = type == 'net'
