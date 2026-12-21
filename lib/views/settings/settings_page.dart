@@ -1,18 +1,21 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../utils/haptics.dart';
-
 import 'package:provider/provider.dart';
 
-import '../../viewmodels/theme_viewmodel.dart';
+import '../../theme/app_tokens.dart';
+import '../../utils/avatar_colors.dart';
+import '../../utils/haptics.dart';
 import '../../viewmodels/auth_viewmodel.dart';
-import '../../viewmodels/transaction_viewmodel.dart';
 import '../../viewmodels/category_viewmodel.dart';
+import '../../viewmodels/split_viewmodel.dart';
+import '../../viewmodels/theme_viewmodel.dart';
+import '../../viewmodels/transaction_viewmodel.dart';
 import '../../widgets/app_dropdown.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../home/widgets/export_pdf_bottom_sheet.dart';
 import 'manage_categories_page.dart';
 
-/// Settings page — accesses ThemeService via Provider instead of constructor.
+/// Settings screen with account profile card, 1-tap theme switcher,
+/// preferences, data export, and sign-out confirmation.
 class SettingsPage extends StatelessWidget {
   final ScrollController? scrollController;
   const SettingsPage({super.key, this.scrollController});
@@ -20,24 +23,190 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return ListView(
       controller: scrollController,
-      padding: const EdgeInsets.all(24.0),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
       children: [
-        _buildSectionHeader(context, 'General'),
+        // Account Profile Header Card
+        Consumer<AuthViewModel>(
+          builder: (context, authVM, _) {
+            final name = authVM.currentUserName;
+            final email = authVM.currentUserEmail;
+            final avatarColors = AvatarColors.forKey(
+              email.isNotEmpty ? email : name,
+              isDark: isDark,
+            );
+            return Card(
+              elevation: 0,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadii.xlBorder,
+                side: BorderSide(color: semantics.cardBorder),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 26,
+                      backgroundColor: avatarColors.background,
+                      child: Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: avatarColors.foreground,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (email.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+
+        // Appearance (1-tap Theme Switcher)
+        _buildSectionHeader(context, 'APPEARANCE'),
+        _buildSettingsCard(
+          context: context,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.palette_outlined,
+                        color: theme.colorScheme.primary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      const Text(
+                        'Theme Mode',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Consumer<ThemeViewModel>(
+                    builder: (context, themeVM, _) {
+                      return SegmentedButton<ThemeMode>(
+                        segments: const [
+                          ButtonSegment(
+                            value: ThemeMode.system,
+                            label: Text('System'),
+                            icon: Icon(Icons.brightness_auto_rounded, size: 17),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.light,
+                            label: Text('Light'),
+                            icon: Icon(Icons.light_mode_rounded, size: 17),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.dark,
+                            label: Text('Dark'),
+                            icon: Icon(Icons.dark_mode_rounded, size: 17),
+                          ),
+                        ],
+                        selected: {themeVM.themeMode},
+                        onSelectionChanged: (selection) {
+                          AppHaptics.selectionClick(context);
+                          themeVM.setThemeMode(selection.first);
+                        },
+                        style: SegmentedButton.styleFrom(
+                          side: BorderSide(color: semantics.cardBorder),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            if (theme.platform != TargetPlatform.iOS) ...[
+              Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+              ListTile(
+                leading: Icon(
+                  Icons.color_lens_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                title: const Text(
+                  'Dynamic Colors',
+                  style: TextStyle(fontWeight: FontWeight.w500),
+                ),
+                subtitle: const Text(
+                  'Match accents with your system wallpaper',
+                ),
+                trailing: Consumer<ThemeViewModel>(
+                  builder: (context, themeVM, _) {
+                    return Switch(
+                      value: themeVM.useDynamicColor,
+                      onChanged: (value) {
+                        themeVM.setUseDynamicColor(value);
+                        if (value) AppHaptics.lightImpact(context);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 24),
+
+        // Preferences
+        _buildSectionHeader(context, 'PREFERENCES'),
         _buildSettingsCard(
           context: context,
           children: [
             ListTile(
               leading: Icon(
-                Icons.category,
-                color: Theme.of(context).colorScheme.primary,
+                Icons.category_outlined,
+                color: theme.colorScheme.primary,
               ),
               title: const Text(
                 'Manage Categories',
                 style: TextStyle(fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('Add or remove transaction categories'),
+              subtitle: const Text('Add, edit, or reorder categories'),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
               onTap: () {
                 AppHaptics.selectionClick(context);
                 Navigator.push(
@@ -48,42 +217,126 @@ class SettingsPage extends StatelessWidget {
                 );
               },
             ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
+            Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
             ListTile(
               leading: Icon(
-                Icons.vibration,
-                color: Theme.of(context).colorScheme.primary,
+                Icons.vibration_rounded,
+                color: theme.colorScheme.primary,
               ),
               title: const Text(
                 'Haptic Feedback',
                 style: TextStyle(fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('Tactile feedback on interactions'),
+              subtitle: const Text('Tactile response on taps and actions'),
               trailing: Consumer<ThemeViewModel>(
                 builder: (context, settingsVM, _) {
                   return Switch(
                     value: settingsVM.hapticEnabled,
-                    onChanged: (bool value) {
+                    onChanged: (value) {
                       settingsVM.setHapticEnabled(value);
-                      if (value) {
-                        AppHaptics.lightImpact(context);
-                      }
+                      if (value) AppHaptics.lightImpact(context);
                     },
                   );
                 },
               ),
             ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
+          ],
+        ),
+        const SizedBox(height: 24),
+
+        // Analytics Preferences
+        _buildSectionHeader(context, 'ANALYTICS'),
+        _buildSettingsCard(
+          context: context,
+          children: [
             ListTile(
               leading: Icon(
-                Icons.cached,
-                color: Theme.of(context).colorScheme.primary,
+                Icons.tab_rounded,
+                color: theme.colorScheme.primary,
               ),
               title: const Text(
-                'Clear Cache',
+                'Default Tab',
                 style: TextStyle(fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('Force refresh all data from server'),
+              subtitle: const Text('Opened first in Analytics'),
+              trailing: Consumer<ThemeViewModel>(
+                builder: (context, themeVM, _) {
+                  const tabNames = {
+                    'net': 'Net Balance',
+                    'expense': 'Expense',
+                    'income': 'Income',
+                  };
+                  return AppDropdownButton<String>(
+                    value: themeVM.defaultAnalyticsTab,
+                    onChanged: (String? value) {
+                      if (value != null) {
+                        AppHaptics.selectionClick(context);
+                        themeVM.setDefaultAnalyticsTab(value);
+                      }
+                    },
+                    items: themeVM.analyticsTabOrder.map((key) {
+                      return DropdownMenuItem<String>(
+                        value: key,
+                        child: Text(tabNames[key] ?? key),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+            ),
+            Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+            ListTile(
+              leading: Icon(
+                Icons.reorder_rounded,
+                color: theme.colorScheme.primary,
+              ),
+              title: const Text(
+                'Tab Order',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              subtitle: const Text('Reorder Analytics hero card tabs'),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+              onTap: () {
+                AppHaptics.selectionClick(context);
+                _showReorderTabsDialog(context);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+
+        // Data & Export
+        _buildSectionHeader(context, 'DATA & EXPORT'),
+        _buildSettingsCard(
+          context: context,
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.picture_as_pdf_outlined,
+                color: theme.colorScheme.primary,
+              ),
+              title: const Text(
+                'Export Statement (PDF)',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              subtitle: const Text('View, share, or save filtered reports'),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+              onTap: () {
+                AppHaptics.selectionClick(context);
+                showExportPdfBottomSheet(context);
+              },
+            ),
+            Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+            ListTile(
+              leading: Icon(
+                Icons.sync_rounded,
+                color: theme.colorScheme.primary,
+              ),
+              title: const Text(
+                'Refresh & Clear Cache',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              subtitle: const Text('Force reload all records from server'),
               onTap: () async {
                 AppHaptics.selectionClick(context);
                 await Future.wait([
@@ -95,6 +348,10 @@ class SettingsPage extends StatelessWidget {
                     context,
                     listen: false,
                   ).loadCategories(forceRefresh: true),
+                  Provider.of<SplitViewModel>(
+                    context,
+                    listen: false,
+                  ).loadSplitExpenses(forceRefresh: true),
                 ]);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -106,308 +363,87 @@ class SettingsPage extends StatelessWidget {
                 }
               },
             ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            ListTile(
-              leading: Icon(
-                Icons.picture_as_pdf_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              title: const Text(
-                'Export Statement (PDF)',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Filter and view, share, or save as PDF'),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () {
-                AppHaptics.selectionClick(context);
-                showExportPdfBottomSheet(context);
-              },
-            ),
           ],
         ),
-        const SizedBox(height: 32),
-        _buildSectionHeader(context, 'Appearance'),
-        _buildSettingsCard(
-          context: context,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.palette,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              title: const Text(
-                'Theme',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              trailing: Consumer<ThemeViewModel>(
-                builder: (context, themeService, _) {
-                  return AppDropdownButton<ThemeMode>(
-                    value: themeService.themeMode,
-                    onChanged: (ThemeMode? newMode) {
-                      if (newMode != null) {
-                        AppHaptics.selectionClick(context);
-                        themeService.setThemeMode(newMode);
-                      }
-                    },
-                    items: const [
-                      DropdownMenuItem(
-                        value: ThemeMode.system,
-                        child: Text('System Default'),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.light,
-                        child: Text('Light'),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.dark,
-                        child: Text('Dark'),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (Theme.of(context).platform != TargetPlatform.iOS) ...[
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: Icon(
-                  Icons.color_lens_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                title: const Text(
-                  'Dynamic Colors',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Match app accents with your system wallpaper & theme',
-                ),
-                trailing: Consumer<ThemeViewModel>(
-                  builder: (context, themeService, _) {
-                    return Switch(
-                      value: themeService.useDynamicColor,
-                      onChanged: (bool value) {
-                        themeService.setUseDynamicColor(value);
-                        if (value) {
-                          AppHaptics.lightImpact(context);
-                        }
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 32),
-        _buildSectionHeader(context, 'Analytics Preferences'),
-        _buildSettingsCard(
-          context: context,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.tab,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              title: const Text(
-                'Default Tab',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Tab selected when opening analytics'),
-              trailing: Consumer<ThemeViewModel>(
-                builder: (context, themeVM, _) {
-                  return AppDropdownButton<String>(
-                    value: themeVM.defaultAnalyticsTab,
-                    onChanged: (String? value) {
-                      if (value != null) {
-                        AppHaptics.selectionClick(context);
-                        themeVM.setDefaultAnalyticsTab(value);
-                      }
-                    },
-                    items: () {
-                      final tabNames = {
-                        'net': 'Net Balance',
-                        'expense': 'Expense',
-                        'income': 'Income',
-                      };
-                      return themeVM.analyticsTabOrder.map((key) {
-                        return DropdownMenuItem<String>(
-                          value: key,
-                          child: Text(tabNames[key] ?? key),
-                        );
-                      }).toList();
-                    }(),
-                  );
-                },
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            ListTile(
-              leading: Icon(
-                Icons.reorder,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              title: const Text(
-                'Tab Order',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Reorder balance summary card tabs'),
-              onTap: () {
-                AppHaptics.selectionClick(context);
-                _showReorderTabsDialog(context);
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 48),
-        // Logout Section
-        ElevatedButton.icon(
-          onPressed: () async {
-            AppHaptics.selectionClick(context);
-            final confirm = await showDialog<bool>(
-              context: context,
-              builder: (context) {
-                final theme = Theme.of(context);
-                return AlertDialog(
-                  icon: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.logout_rounded,
-                      color: Colors.orange,
-                      size: 32,
-                    ),
-                  ),
-                  title: Text(
-                    'Sign Out',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  content: const Text(
-                    'Are you sure you want to sign out of your account?',
-                    textAlign: TextAlign.center,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28),
-                  ),
-                  actionsAlignment: MainAxisAlignment.spaceEvenly,
-                  actions: [
-                    OutlinedButton(
-                      onPressed: () {
-                        AppHaptics.selectionClick(context);
-                        Navigator.pop(context, false);
-                      },
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        side: BorderSide(
-                          color: theme.colorScheme.outline.withValues(
-                            alpha: 0.5,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        'Cancel',
-                        style: TextStyle(color: theme.colorScheme.onSurface),
-                      ),
-                    ),
-                    FilledButton(
-                      onPressed: () {
-                        AppHaptics.vibrate(context);
-                        Navigator.pop(context, true);
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.orange.withValues(alpha: 0.1),
-                        foregroundColor: Colors.orange,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
-                        ),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: const Text(
-                        'Sign Out',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            );
+        const SizedBox(height: 28),
 
-            if (confirm == true && context.mounted) {
+        // Sign Out
+        FilledButton.icon(
+          onPressed: () async {
+            final confirm = await showAppConfirmDialog(
+              context: context,
+              title: 'Sign Out',
+              message: 'Are you sure you want to sign out of your account?',
+              icon: Icons.logout_rounded,
+              accentColor: semantics.expense,
+              confirmLabel: 'Sign Out',
+              isDestructive: true,
+            );
+            if (confirm && context.mounted) {
               Provider.of<AuthViewModel>(context, listen: false).signOut();
             }
           },
-          icon: const Icon(Icons.logout, color: Colors.red),
+          icon: const Icon(Icons.logout_rounded, size: 20),
           label: const Text(
             'Sign Out',
-            style: TextStyle(
-              color: Colors.red,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
           ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red.withValues(alpha: 0.1),
-            padding: const EdgeInsets.symmetric(vertical: 18),
+          style: FilledButton.styleFrom(
+            backgroundColor: semantics.expense.withValues(alpha: 0.12),
+            foregroundColor: semantics.expense,
+            padding: const EdgeInsets.symmetric(vertical: 16),
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: AppRadii.lgBorder),
           ),
         ),
-        const SizedBox(height: 32),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        const SizedBox(height: 28),
+
+        // Footer
+        Column(
           children: [
-            Text(
-              'Made with ',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Made with ',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Icon(
+                  Icons.favorite_rounded,
+                  color: theme.colorScheme.primary,
+                  size: 14,
+                ),
+                Text(
+                  ' by Paras Shenmare',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
-            Icon(
-              Icons.favorite_rounded,
-              color: theme.colorScheme.primary,
-              size: 16,
-            ),
+            const SizedBox(height: 4),
             Text(
-              ' by Paras Shenmare',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
+              'Expense Tracker v1.0.1',
+              style: TextStyle(fontSize: 11, color: semantics.mutedText),
             ),
           ],
         ),
-        const SizedBox(height: 16),
       ],
     );
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
     return Padding(
-      padding: const EdgeInsets.only(left: 8, bottom: 12),
+      padding: const EdgeInsets.only(left: 6, bottom: 8),
       child: Text(
         title,
         style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 1.2,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          letterSpacing: 0.9,
         ),
       ),
     );
@@ -417,76 +453,62 @@ class SettingsPage extends StatelessWidget {
     required BuildContext context,
     required List<Widget> children,
   }) {
-    final borderRadius = BorderRadius.circular(20);
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        border: Border.all(
-          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.1),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).shadowColor.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+    return Card(
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.lgBorder,
+        side: BorderSide(color: semantics.cardBorder),
       ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: Column(children: children),
-        ),
-      ),
+      color: theme.colorScheme.surface,
+      child: Column(children: children),
     );
   }
 
   void _showReorderTabsDialog(BuildContext context) {
     final themeVM = Provider.of<ThemeViewModel>(context, listen: false);
-    final List<String> localOrder = List.from(themeVM.analyticsTabOrder);
+    final localOrder = List<String>.from(themeVM.analyticsTabOrder);
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (context) {
+      builder: (dialogCtx) {
         return StatefulBuilder(
-          builder: (context, setState) {
-            final tabNames = {
+          builder: (ctx, setState) {
+            const tabNames = {
               'net': 'Net Balance',
               'expense': 'Expense',
               'income': 'Income',
             };
-
-            final tabIcons = {
+            const tabIcons = {
               'net': Icons.account_balance_wallet_outlined,
               'expense': Icons.arrow_upward_rounded,
               'income': Icons.arrow_downward_rounded,
             };
-
             final tabColors = {
-              'net': Colors.indigo,
-              'expense': Colors.redAccent,
-              'income': Colors.greenAccent,
+              'net': theme.colorScheme.primary,
+              'expense': semantics.expense,
+              'income': semantics.income,
             };
 
             return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-              backgroundColor: theme.colorScheme.surface,
+              shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
               icon: Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   Icons.reorder_rounded,
                   color: theme.colorScheme.primary,
-                  size: 32,
+                  size: 28,
                 ),
               ),
               title: Text(
@@ -498,47 +520,39 @@ class SettingsPage extends StatelessWidget {
               ),
               content: SizedBox(
                 width: double.maxFinite,
-                height: 240,
+                height: 230,
                 child: ReorderableListView(
                   // ignore: deprecated_member_use
                   onReorder: (int oldIndex, int newIndex) {
                     setState(() {
-                      if (oldIndex < newIndex) {
-                        newIndex -= 1;
-                      }
-                      final String item = localOrder.removeAt(oldIndex);
+                      if (oldIndex < newIndex) newIndex -= 1;
+                      final item = localOrder.removeAt(oldIndex);
                       localOrder.insert(newIndex, item);
                     });
                     themeVM.setAnalyticsTabOrder(localOrder);
                   },
                   children: localOrder.map((key) {
                     final color = tabColors[key] ?? theme.colorScheme.primary;
-                    final icon = tabIcons[key] ?? Icons.tab;
+                    final icon = tabIcons[key] ?? Icons.tab_rounded;
                     return Container(
                       key: ValueKey(key),
-                      margin: const EdgeInsets.symmetric(vertical: 6),
+                      margin: const EdgeInsets.symmetric(vertical: 5),
                       decoration: BoxDecoration(
                         color: isDark
-                            ? Colors.white.withValues(alpha: 0.03)
+                            ? Colors.white.withValues(alpha: 0.04)
                             : theme.colorScheme.surfaceContainerHighest
-                                  .withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: theme.colorScheme.outline.withValues(
-                            alpha: 0.08,
-                          ),
-                        ),
+                                  .withValues(alpha: 0.25),
+                        borderRadius: AppRadii.mdBorder,
+                        border: Border.all(color: semantics.cardBorder),
                       ),
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 4,
+                          horizontal: 14,
+                          vertical: 2,
                         ),
                         leading: Icon(
                           Icons.drag_indicator_rounded,
-                          color: theme.colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.6,
-                          ),
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                         title: Text(
                           tabNames[key] ?? key,
@@ -548,12 +562,12 @@ class SettingsPage extends StatelessWidget {
                           ),
                         ),
                         trailing: Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.15),
+                            color: color.withValues(alpha: 0.14),
                             shape: BoxShape.circle,
                           ),
-                          child: Icon(icon, color: color, size: 18),
+                          child: Icon(icon, color: color, size: 17),
                         ),
                       ),
                     );
@@ -564,16 +578,16 @@ class SettingsPage extends StatelessWidget {
               actions: [
                 FilledButton(
                   onPressed: () {
-                    AppHaptics.selectionClick(context);
-                    Navigator.pop(context);
+                    AppHaptics.selectionClick(dialogCtx);
+                    Navigator.pop(dialogCtx);
                   },
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 32,
-                      vertical: 14,
+                      vertical: 12,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: AppRadii.mdBorder,
                     ),
                   ),
                   child: const Text(
