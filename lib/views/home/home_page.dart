@@ -1,21 +1,22 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../utils/haptics.dart';
-
 import 'package:provider/provider.dart';
 
-import '../../viewmodels/transaction_viewmodel.dart';
-import '../../viewmodels/split_viewmodel.dart';
+import '../../utils/haptics.dart';
 import '../../viewmodels/category_viewmodel.dart';
-import '../../views/transaction/add_transaction_page.dart';
+import '../../viewmodels/split_viewmodel.dart';
+import '../../viewmodels/transaction_viewmodel.dart';
 import '../../views/analytics/analytics_page.dart';
 import '../../views/settings/settings_page.dart';
-import '../../views/split/split_page.dart';
 import '../../views/split/add_split_page.dart';
-import 'widgets/transaction_list.dart';
+import '../../views/split/split_page.dart';
+import '../../views/transaction/add_transaction_page.dart';
+import 'widgets/active_filter_chips.dart';
+import 'widgets/export_pdf_bottom_sheet.dart';
 import 'widgets/filter_bottom_sheet.dart';
+import 'widgets/transaction_list.dart';
 
-/// Main home page with bottom navigation.
+/// Main home shell with persistent tab state (`IndexedStack`), bottom navigation,
+/// inline search, quick PDF export, and context-aware FAB.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -67,26 +68,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _scrollToTop() {
-    ScrollController? controller;
-    switch (_selectedIndex) {
-      case 0:
-        controller = _transactionScrollController;
-        break;
-      case 1:
-        controller = _splitScrollController;
-        break;
-      case 2:
-        controller = _analyticsScrollController;
-        break;
-      case 3:
-        controller = _settingsScrollController;
-        break;
-    }
+    final controller = switch (_selectedIndex) {
+      0 => _transactionScrollController,
+      1 => _splitScrollController,
+      2 => _analyticsScrollController,
+      3 => _settingsScrollController,
+      _ => null,
+    };
 
     if (controller != null && controller.hasClients) {
       controller.animateTo(
         0.0,
-        duration: const Duration(milliseconds: 500),
+        duration: const Duration(milliseconds: 450),
         curve: Curves.easeOutCubic,
       );
     }
@@ -96,62 +89,94 @@ class _HomePageState extends State<HomePage> {
     AppHaptics.selectionClick(context);
     if (_selectedIndex == index) {
       _scrollToTop();
-    } else {
-      setState(() {
-        _selectedIndex = index;
-      });
+      return;
+    }
+    setState(() {
+      if (_selectedIndex == 0 && _isSearching) {
+        _isSearching = false;
+      }
+      _selectedIndex = index;
+    });
+  }
+
+  Future<void> _openAddTransaction() async {
+    AppHaptics.lightImpact(context);
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const AddTransactionPage()),
+    );
+    if (result == true && mounted) {
+      Provider.of<TransactionViewModel>(
+        context,
+        listen: false,
+      ).loadTransactions();
+      Provider.of<SplitViewModel>(context, listen: false).loadSplitExpenses();
     }
   }
 
-  String get _appBarTitle {
-    switch (_selectedIndex) {
-      case 0:
-        return 'Transactions';
-      case 1:
-        return 'Split Expenses';
-      case 2:
-        return 'Analytics';
-      case 3:
-        return 'Settings';
-      default:
-        return 'Expense Tracker';
+  Future<void> _openAddSplit() async {
+    AppHaptics.lightImpact(context);
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const AddSplitPage()),
+    );
+    if (result == true && mounted) {
+      Provider.of<SplitViewModel>(context, listen: false).loadSplitExpenses();
+      Provider.of<TransactionViewModel>(
+        context,
+        listen: false,
+      ).loadTransactions();
     }
   }
+
+  String get _appBarTitle => switch (_selectedIndex) {
+    0 => 'Transactions',
+    1 => 'Split Expenses',
+    2 => 'Analytics',
+    3 => 'Settings',
+    _ => 'Expense Tracker',
+  };
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         leading: _selectedIndex == 0
             ? (_isSearching
                   ? IconButton(
-                      icon: const Icon(Icons.arrow_back),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      tooltip: 'Close search',
                       onPressed: () {
+                        FocusManager.instance.primaryFocus?.unfocus();
                         setState(() {
                           _searchController.clear();
                           _isSearching = false;
-                          Provider.of<TransactionViewModel>(
-                            context,
-                            listen: false,
-                          ).setSearchQuery('');
                         });
+                        Provider.of<TransactionViewModel>(
+                          context,
+                          listen: false,
+                        ).setSearchQuery('');
                       },
                     )
                   : IconButton(
-                      icon: const Icon(Icons.search),
+                      icon: const Icon(Icons.search_rounded),
+                      tooltip: 'Search transactions',
                       onPressed: () {
+                        AppHaptics.selectionClick(context);
                         setState(() {
                           _isSearching = true;
                         });
                       },
                     ))
             : null,
-        title: _isSearching
+        title: (_selectedIndex == 0 && _isSearching)
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
+                textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
-                  hintText: 'Search by amount or description...',
+                  hintText: 'Search description, category, or amount...',
                   border: InputBorder.none,
                 ),
                 onChanged: (value) {
@@ -164,77 +189,70 @@ class _HomePageState extends State<HomePage> {
             : GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _scrollToTop,
-                child: Text(_appBarTitle),
+                child: Text(
+                  _appBarTitle,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
         actions: [
-          if (_isSearching)
+          if (_selectedIndex == 0 && _isSearching)
             IconButton(
-              icon: const Icon(Icons.clear),
+              icon: const Icon(Icons.clear_rounded),
+              tooltip: 'Clear search',
               onPressed: () {
-                setState(() {
-                  _searchController.clear();
-                  Provider.of<TransactionViewModel>(
-                    context,
-                    listen: false,
-                  ).setSearchQuery('');
-                });
+                _searchController.clear();
+                Provider.of<TransactionViewModel>(
+                  context,
+                  listen: false,
+                ).setSearchQuery('');
               },
             )
-          else if (_selectedIndex == 0)
+          else if (_selectedIndex == 0) ...[
+            IconButton(
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              tooltip: 'Export PDF statement',
+              onPressed: () {
+                AppHaptics.selectionClick(context);
+                showExportPdfBottomSheet(context);
+              },
+            ),
             Consumer<TransactionViewModel>(
               builder: (context, viewModel, child) {
+                final hasFilters = ActiveFilterChipsBar.hasActiveFilters(
+                  viewModel,
+                );
                 return IconButton(
+                  tooltip: 'Filter transactions',
                   icon: Badge(
-                    isLabelVisible:
-                        viewModel.filterType != null ||
-                        viewModel.filterCategories.isNotEmpty ||
-                        viewModel.filterStartDate != null ||
-                        viewModel.filterEndDate != null,
+                    isLabelVisible: hasFilters,
                     smallSize: 8,
                     child: Icon(
-                      Icons.filter_list,
-                      color:
-                          viewModel.filterType != null ||
-                              viewModel.filterCategories.isNotEmpty ||
-                              viewModel.filterStartDate != null ||
-                              viewModel.filterEndDate != null
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
+                      Icons.filter_list_rounded,
+                      color: hasFilters ? theme.colorScheme.primary : null,
                     ),
                   ),
-                  onPressed: () => showFilterBottomSheet(context, viewModel),
+                  onPressed: () {
+                    AppHaptics.selectionClick(context);
+                    showFilterBottomSheet(context, viewModel);
+                  },
                 );
               },
             ),
+          ],
         ],
       ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 280),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        layoutBuilder: (currentChild, previousChildren) {
-          return currentChild ?? const SizedBox.shrink();
-        },
-        transitionBuilder: (child, animation) {
-          final slideAnimation = Tween<Offset>(
-            begin: const Offset(0, 0.06),
-            end: Offset.zero,
-          ).animate(animation);
-
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(position: slideAnimation, child: child),
-          );
-        },
-        child: KeyedSubtree(
-          key: ValueKey(_selectedIndex),
-          child: [
-            TransactionListView(scrollController: _transactionScrollController),
-            SplitPage(scrollController: _splitScrollController),
-            AnalyticsPage(scrollController: _analyticsScrollController),
-            SettingsPage(scrollController: _settingsScrollController),
-          ][_selectedIndex],
-        ),
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          TransactionListView(
+            scrollController: _transactionScrollController,
+            onOpenSplitTab: () => _onItemTapped(1),
+            onAddTransaction: _openAddTransaction,
+          ),
+          SplitPage(scrollController: _splitScrollController),
+          AnalyticsPage(scrollController: _analyticsScrollController),
+          SettingsPage(scrollController: _settingsScrollController),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
@@ -242,76 +260,51 @@ class _HomePageState extends State<HomePage> {
         destinations: const <NavigationDestination>[
           NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Transactions',
           ),
           NavigationDestination(
             icon: Icon(Icons.call_split_outlined),
-            selectedIcon: Icon(Icons.call_split),
+            selectedIcon: Icon(Icons.call_split_rounded),
             label: 'Split',
           ),
           NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart),
+            icon: Icon(Icons.pie_chart_outline_rounded),
+            selectedIcon: Icon(Icons.pie_chart_rounded),
             label: 'Analytics',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
+            selectedIcon: Icon(Icons.settings_rounded),
             label: 'Settings',
           ),
         ],
       ),
       floatingActionButton: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        transitionBuilder: (child, animation) {
-          return FadeTransition(opacity: animation, child: child);
-        },
+        duration: const Duration(milliseconds: 220),
+        transitionBuilder: (child, animation) => ScaleTransition(
+          scale: animation,
+          child: FadeTransition(opacity: animation, child: child),
+        ),
         child: _selectedIndex == 0
-            ? FloatingActionButton(
+            ? FloatingActionButton.extended(
                 key: const ValueKey('add_transaction_fab'),
-                onPressed: () async {
-                  AppHaptics.lightImpact(context);
-                  final result = await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const AddTransactionPage(),
-                    ),
-                  );
-                  if (result == true) {
-                    if (context.mounted) {
-                      Provider.of<TransactionViewModel>(
-                        context,
-                        listen: false,
-                      ).loadTransactions();
-                    }
-                  }
-                },
-                child: const Icon(Icons.add),
+                onPressed: _openAddTransaction,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text(
+                  'Add',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
               )
             : (_selectedIndex == 1
-                  ? FloatingActionButton(
+                  ? FloatingActionButton.extended(
                       key: const ValueKey('add_split_fab'),
-                      onPressed: () async {
-                        AppHaptics.lightImpact(context);
-                        final result = await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const AddSplitPage(),
-                          ),
-                        );
-                        if (result == true && context.mounted) {
-                          Provider.of<SplitViewModel>(
-                            context,
-                            listen: false,
-                          ).loadSplitExpenses();
-                          Provider.of<TransactionViewModel>(
-                            context,
-                            listen: false,
-                          ).loadTransactions();
-                        }
-                      },
-                      child: const Icon(Icons.group_add),
+                      onPressed: _openAddSplit,
+                      icon: const Icon(Icons.group_add_rounded),
+                      label: const Text(
+                        'Split',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     )
                   : const SizedBox.shrink(key: ValueKey('empty_fab'))),
       ),

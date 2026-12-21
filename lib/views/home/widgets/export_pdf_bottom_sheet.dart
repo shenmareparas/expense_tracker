@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../viewmodels/category_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
@@ -340,13 +341,18 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                         ),
                       ),
                       child: Text(
-                        '${matchingTotal >= 0 ? '+' : '-'}₹${matchingTotal.abs().toStringAsFixed(0)}',
+                        CurrencyFormatter.formatSigned(
+                          matchingTotal.abs(),
+                          isIncome: matchingTotal >= 0,
+                          trimZeroDecimals: true,
+                        ),
                         style: TextStyle(
                           color: matchingTotal >= 0
                               ? const Color(0xFF10B981)
                               : const Color(0xFFEF4444),
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
