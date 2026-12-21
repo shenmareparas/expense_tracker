@@ -3,21 +3,37 @@ import 'package:provider/provider.dart';
 
 import '../../models/profile.dart';
 import '../../models/split_expense.dart';
+import '../../theme/app_tokens.dart';
+import '../../utils/avatar_colors.dart';
+import '../../utils/category_icons.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/date_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../widgets/empty_state_view.dart';
 import 'add_split_page.dart';
 
+enum _SplitStatusFilter { all, pending, settled }
+
 /// Detail page displaying shared split expenses with a specific partner.
-class UserSplitDetailPage extends StatelessWidget {
+class UserSplitDetailPage extends StatefulWidget {
   final ProfileModel partner;
 
   const UserSplitDetailPage({super.key, required this.partner});
 
   @override
+  State<UserSplitDetailPage> createState() => _UserSplitDetailPageState();
+}
+
+class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
+  _SplitStatusFilter _statusFilter = _SplitStatusFilter.all;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
     return Consumer<SplitViewModel>(
@@ -25,46 +41,62 @@ class UserSplitDetailPage extends StatelessWidget {
         final currentUserId = splitVM.currentUserId;
         final currentPartner =
             splitVM.profiles.cast<ProfileModel?>().firstWhere(
-              (p) => p?.id == partner.id,
+              (p) => p?.id == widget.partner.id,
               orElse: () => null,
             ) ??
-            partner;
+            widget.partner;
 
-        // Filter splits involving this partner and current user
-        final partnerSplits = splitVM.splitExpenses.where((s) {
+        final allPartnerSplits = splitVM.splitExpenses.where((s) {
           return (s.payerId == currentPartner.id &&
                   s.borrowerId == currentUserId) ||
               (s.borrowerId == currentPartner.id && s.payerId == currentUserId);
         }).toList();
 
-        // Calculate net balance with this partner
         double sumOwedToUser = 0.0;
         double sumUserOwes = 0.0;
+        int pendingCount = 0;
+        int settledCount = 0;
 
-        for (final s in partnerSplits) {
+        for (final s in allPartnerSplits) {
           if (s.status == 'pending') {
+            pendingCount++;
             if (s.payerId == currentUserId) {
               sumOwedToUser += s.amount;
             } else if (s.borrowerId == currentUserId) {
               sumUserOwes += s.amount;
             }
+          } else {
+            settledCount++;
           }
         }
 
+        final visibleSplits = allPartnerSplits.where((s) {
+          return switch (_statusFilter) {
+            _SplitStatusFilter.all => true,
+            _SplitStatusFilter.pending => s.status == 'pending',
+            _SplitStatusFilter.settled => s.status == 'settled',
+          };
+        }).toList();
+
         final netBalance = sumOwedToUser - sumUserOwes;
         final isOwed = netBalance > 0;
-        final isSettledUp = netBalance == 0;
+        final isSettledUp = netBalance.abs() < 0.005;
+        final avatarColors = AvatarColors.forKey(
+          currentPartner.id,
+          isDark: isDark,
+        );
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(currentPartner.displayName),
-            elevation: 0,
-            backgroundColor: Colors.transparent,
+            title: Text(
+              currentPartner.displayName,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
             actions: [
               if (splitVM.isCustomFriend(currentPartner.id))
                 IconButton(
                   icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'Edit Friend Name',
+                  tooltip: 'Rename friend',
                   onPressed: () =>
                       _showEditFriendDialog(context, splitVM, currentPartner),
                 ),
@@ -74,12 +106,12 @@ class UserSplitDetailPage extends StatelessWidget {
                       ? Icons.visibility_off_outlined
                       : Icons.visibility_outlined,
                   color: splitVM.isFriendHidden(currentPartner.id)
-                      ? Colors.orange
+                      ? semantics.warning
                       : null,
                 ),
                 tooltip: splitVM.isFriendHidden(currentPartner.id)
-                    ? 'Unhide Friend'
-                    : 'Hide Friend',
+                    ? 'Unhide friend'
+                    : 'Hide friend',
                 onPressed: () async {
                   AppHaptics.lightImpact(context);
                   await splitVM.toggleHideFriend(currentPartner.id);
@@ -100,59 +132,23 @@ class UserSplitDetailPage extends StatelessWidget {
               ),
               if (splitVM.isCustomFriend(currentPartner.id))
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.delete_outline_rounded,
-                    color: Colors.redAccent,
+                    color: semantics.expense,
                   ),
-                  tooltip: 'Delete Friend',
+                  tooltip: 'Delete friend',
                   onPressed: () async {
-                    AppHaptics.mediumImpact(context);
-                    final confirm = await showDialog<bool>(
+                    final confirm = await showAppConfirmDialog(
                       context: context,
-                      builder: (dialogCtx) => AlertDialog(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        icon: Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.red.withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.person_remove_rounded,
-                            color: Colors.red,
-                            size: 32,
-                          ),
-                        ),
-                        title: Text(
-                          'Delete ${currentPartner.displayName}',
-                          style: Theme.of(dialogCtx).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        content: Text(
+                      title: 'Delete ${currentPartner.displayName}',
+                      message:
                           'Are you sure you want to remove ${currentPartner.displayName} from your friends list?',
-                          textAlign: TextAlign.center,
-                        ),
-                        actionsAlignment: MainAxisAlignment.spaceEvenly,
-                        actions: [
-                          OutlinedButton(
-                            onPressed: () => Navigator.pop(dialogCtx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(dialogCtx, true),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.red,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: const Text('Delete'),
-                          ),
-                        ],
-                      ),
+                      icon: Icons.person_remove_rounded,
+                      confirmLabel: 'Delete',
+                      isDestructive: true,
+                      solidConfirm: true,
                     );
-
-                    if (confirm == true) {
+                    if (confirm) {
                       await splitVM.deleteCustomProfile(currentPartner.id);
                       if (context.mounted) {
                         Navigator.pop(context);
@@ -177,30 +173,26 @@ class UserSplitDetailPage extends StatelessWidget {
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
               children: [
-                // ── Partner Header Summary Card ──────────────────────────────
+                // Partner Header Summary Card
                 Card(
                   elevation: 0,
+                  clipBehavior: Clip.antiAlias,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    side: BorderSide(
-                      color: theme.colorScheme.outline.withValues(alpha: 0.1),
-                    ),
+                    borderRadius: AppRadii.xlBorder,
+                    side: BorderSide(color: semantics.cardBorder),
                   ),
-                  color: theme.colorScheme.surface.withValues(
-                    alpha: isDark ? 0.3 : 0.85,
-                  ),
+                  color: theme.colorScheme.surface,
                   child: Padding(
-                    padding: const EdgeInsets.all(20.0),
+                    padding: const EdgeInsets.all(20),
                     child: Column(
                       children: [
                         Row(
                           children: [
                             CircleAvatar(
                               radius: 28,
-                              backgroundColor: theme.colorScheme.primary
-                                  .withValues(alpha: 0.15),
+                              backgroundColor: avatarColors.background,
                               child: Text(
                                 currentPartner.displayName.isNotEmpty
                                     ? currentPartner.displayName[0]
@@ -209,11 +201,11 @@ class UserSplitDetailPage extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
-                                  color: theme.colorScheme.primary,
+                                  color: avatarColors.foreground,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 16),
+                            const SizedBox(width: 14),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -225,35 +217,39 @@ class UserSplitDetailPage extends StatelessWidget {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  Text(
-                                    currentPartner.email,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.6),
+                                  if (currentPartner.email.isNotEmpty)
+                                    Text(
+                                      currentPartner.email,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
                                     ),
-                                  ),
                                   const SizedBox(height: 6),
                                   if (isSettledUp)
                                     Text(
-                                      'You and ${currentPartner.displayName} are settled up',
-                                      style: const TextStyle(
+                                      'Settled up with ${currentPartner.displayName}',
+                                      style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
-                                        color: Colors.grey,
+                                        color: semantics.mutedText,
                                       ),
                                     )
                                   else
                                     Text(
                                       isOwed
-                                          ? 'owes you ₹${netBalance.abs().toStringAsFixed(2)}'
-                                          : 'you owe ₹${netBalance.abs().toStringAsFixed(2)}',
+                                          ? 'owes you ${CurrencyFormatter.format(netBalance.abs())}'
+                                          : 'you owe ${CurrencyFormatter.format(netBalance.abs())}',
                                       style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.bold,
                                         color: isOwed
-                                            ? Colors.green.shade600
-                                            : Colors.red.shade600,
+                                            ? semantics.income
+                                            : semantics.expense,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                       ),
                                     ),
                                 ],
@@ -263,81 +259,29 @@ class UserSplitDetailPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
 
-                        // Action Buttons Row (Settle Up / Undo Settle Up & Add Expense)
+                        // Action Buttons Row
                         Row(
                           children: [
                             Expanded(
                               child: splitVM.canUndoSettleUp(currentPartner.id)
                                   ? OutlinedButton.icon(
                                       onPressed: () async {
-                                        AppHaptics.mediumImpact(context);
                                         final txVM =
                                             Provider.of<TransactionViewModel>(
                                               context,
                                               listen: false,
                                             );
-                                        final confirm = await showDialog<bool>(
+                                        final confirm = await showAppConfirmDialog(
                                           context: context,
-                                          builder: (dialogCtx) => AlertDialog(
-                                            icon: Container(
-                                              padding: const EdgeInsets.all(16),
-                                              decoration: BoxDecoration(
-                                                color: Colors.orange.withValues(
-                                                  alpha: 0.1,
-                                                ),
-                                                shape: BoxShape.circle,
-                                              ),
-                                              child: const Icon(
-                                                Icons.undo_rounded,
-                                                color: Colors.orange,
-                                                size: 32,
-                                              ),
-                                            ),
-                                            title: Text(
-                                              'Undo Settle Up?',
-                                              style: theme.textTheme.titleLarge
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                            ),
-                                            content: Text(
-                                              'Undo the settlement with ${currentPartner.displayName}? This will revert only the expenses settled in the last settle up back to pending and remove the settlement transaction.',
-                                              textAlign: TextAlign.center,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(28),
-                                            ),
-                                            actionsAlignment:
-                                                MainAxisAlignment.spaceEvenly,
-                                            actions: [
-                                              OutlinedButton(
-                                                onPressed: () => Navigator.pop(
-                                                  dialogCtx,
-                                                  false,
-                                                ),
-                                                child: const Text('Cancel'),
-                                              ),
-                                              FilledButton(
-                                                onPressed: () => Navigator.pop(
-                                                  dialogCtx,
-                                                  true,
-                                                ),
-                                                style: FilledButton.styleFrom(
-                                                  backgroundColor:
-                                                      Colors.orange,
-                                                  foregroundColor: Colors.white,
-                                                ),
-                                                child: const Text(
-                                                  'Undo Settle',
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                          title: 'Undo Settle Up?',
+                                          message:
+                                              'Revert the last settlement with ${currentPartner.displayName} back to pending and remove the settlement transaction?',
+                                          icon: Icons.undo_rounded,
+                                          accentColor: semantics.warning,
+                                          confirmLabel: 'Undo Settle',
+                                          solidConfirm: true,
                                         );
-
-                                        if (confirm == true &&
-                                            context.mounted) {
+                                        if (confirm && context.mounted) {
                                           await splitVM.undoLastSettleUp(
                                             currentPartner.id,
                                             transactionVM: txVM,
@@ -358,112 +302,47 @@ class UserSplitDetailPage extends StatelessWidget {
                                           }
                                         }
                                       },
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.undo_rounded,
                                         size: 18,
-                                        color: Colors.orange,
+                                        color: semantics.warning,
                                       ),
-                                      label: const Text(
-                                        'Undo Settle Up',
-                                        style: TextStyle(color: Colors.orange),
+                                      label: Text(
+                                        'Undo Settle',
+                                        style: TextStyle(
+                                          color: semantics.warning,
+                                        ),
                                       ),
                                       style: OutlinedButton.styleFrom(
                                         padding: const EdgeInsets.symmetric(
                                           vertical: 12,
                                         ),
-                                        side: const BorderSide(
-                                          color: Colors.orange,
+                                        side: BorderSide(
+                                          color: semantics.warning,
                                         ),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
+                                          borderRadius: AppRadii.mdBorder,
                                         ),
                                       ),
                                     )
                                   : OutlinedButton.icon(
-                                      onPressed: (!isSettledUp)
+                                      onPressed: !isSettledUp
                                           ? () async {
-                                              AppHaptics.mediumImpact(context);
                                               final txVM =
                                                   Provider.of<
                                                     TransactionViewModel
                                                   >(context, listen: false);
-                                              final confirm = await showDialog<bool>(
+                                              final confirm = await showAppConfirmDialog(
                                                 context: context,
-                                                builder: (dialogCtx) => AlertDialog(
-                                                  icon: Container(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                          16,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: theme
-                                                          .colorScheme
-                                                          .primary
-                                                          .withValues(
-                                                            alpha: 0.1,
-                                                          ),
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    child: Icon(
-                                                      Icons.payments_rounded,
-                                                      color: theme
-                                                          .colorScheme
-                                                          .primary,
-                                                      size: 32,
-                                                    ),
-                                                  ),
-                                                  title: Text(
+                                                title:
                                                     'Settle Up with ${currentPartner.displayName}',
-                                                    style: theme
-                                                        .textTheme
-                                                        .titleLarge
-                                                        ?.copyWith(
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                  ),
-                                                  content: Text(
-                                                    'Record a settlement of ₹${netBalance.abs().toStringAsFixed(2)} with ${currentPartner.displayName}? This will mark all pending split expenses as settled.',
-                                                    textAlign: TextAlign.center,
-                                                  ),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          28,
-                                                        ),
-                                                  ),
-                                                  actionsAlignment:
-                                                      MainAxisAlignment
-                                                          .spaceEvenly,
-                                                  actions: [
-                                                    OutlinedButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            dialogCtx,
-                                                            false,
-                                                          ),
-                                                      child: const Text(
-                                                        'Cancel',
-                                                      ),
-                                                    ),
-                                                    FilledButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            dialogCtx,
-                                                            true,
-                                                          ),
-                                                      child: const Text(
-                                                        'Settle Up',
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
+                                                message:
+                                                    'Record a settlement of ${CurrencyFormatter.format(netBalance.abs())} with ${currentPartner.displayName}? All pending splits will be marked settled.',
+                                                icon: Icons.payments_rounded,
+                                                confirmLabel: 'Settle Up',
+                                                solidConfirm: true,
                                               );
-
-                                              if (confirm == true &&
-                                                  context.mounted) {
+                                              if (confirm && context.mounted) {
                                                 await splitVM
                                                     .settleUpWithPartner(
                                                       currentPartner.id,
@@ -482,8 +361,6 @@ class UserSplitDetailPage extends StatelessWidget {
                                                       ),
                                                       action: SnackBarAction(
                                                         label: 'UNDO',
-                                                        textColor:
-                                                            Colors.amberAccent,
                                                         onPressed: () {
                                                           splitVM
                                                               .undoLastSettleUp(
@@ -504,7 +381,7 @@ class UserSplitDetailPage extends StatelessWidget {
                                             }
                                           : null,
                                       icon: const Icon(
-                                        Icons.check_circle_outline,
+                                        Icons.check_circle_outline_rounded,
                                         size: 18,
                                       ),
                                       label: const Text('Settle Up'),
@@ -513,9 +390,7 @@ class UserSplitDetailPage extends StatelessWidget {
                                           vertical: 12,
                                         ),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
+                                          borderRadius: AppRadii.mdBorder,
                                         ),
                                       ),
                                     ),
@@ -534,14 +409,14 @@ class UserSplitDetailPage extends StatelessWidget {
                                     ),
                                   );
                                 },
-                                icon: const Icon(Icons.add, size: 18),
-                                label: const Text('Add Expense'),
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: const Text('Add Split'),
                                 style: FilledButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 12,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: AppRadii.mdBorder,
                                   ),
                                 ),
                               ),
@@ -552,73 +427,98 @@ class UserSplitDetailPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // ── Expenses List Header ────────────────────────────────────
+                // Status Filter Chips
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Shared Expenses',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    _statusChip(
+                      'All (${allPartnerSplits.length})',
+                      _SplitStatusFilter.all,
                     ),
-                    Text(
-                      '${partnerSplits.length} entries',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.5,
-                        ),
-                      ),
+                    const SizedBox(width: 8),
+                    _statusChip(
+                      'Pending ($pendingCount)',
+                      _SplitStatusFilter.pending,
+                    ),
+                    const SizedBox(width: 8),
+                    _statusChip(
+                      'Settled ($settledCount)',
+                      _SplitStatusFilter.settled,
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
 
-                // ── Shared Expenses List ─────────────────────────────────────
-                if (partnerSplits.isEmpty)
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(40.0),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.receipt_long_outlined,
-                            size: 48,
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.2,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No shared expenses yet',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                        ],
+                if (allPartnerSplits.isEmpty)
+                  EmptyStateView(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'No shared expenses yet',
+                    subtitle:
+                        'Split a bill with ${currentPartner.displayName} to start tracking who owes what.',
+                    actionLabel: 'Add Split Expense',
+                    actionIcon: Icons.add_rounded,
+                    onAction: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            AddSplitPage(initialPartner: currentPartner),
                       ),
                     ),
                   )
+                else if (visibleSplits.isEmpty)
+                  EmptyStateView(
+                    icon: Icons.check_circle_outline_rounded,
+                    title: _statusFilter == _SplitStatusFilter.pending
+                        ? 'Nothing pending!'
+                        : 'No settled splits yet',
+                    subtitle: _statusFilter == _SplitStatusFilter.pending
+                        ? 'All expenses with ${currentPartner.displayName} are settled.'
+                        : 'Settled expenses will appear here.',
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 32,
+                    ),
+                  )
                 else
-                  ...partnerSplits.map((split) {
-                    return _buildSplitTile(
+                  ...visibleSplits.map(
+                    (split) => _buildSplitTile(
                       context,
                       split,
                       splitVM,
                       currentPartner,
-                    );
-                  }),
+                    ),
+                  ),
               ],
             ),
           ),
         );
+      },
+    );
+  }
+
+  Widget _statusChip(String label, _SplitStatusFilter filter) {
+    final isSelected = _statusFilter == filter;
+    final theme = Theme.of(context);
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+        ),
+      ),
+      selected: isSelected,
+      showCheckmark: false,
+      shape: RoundedRectangleBorder(borderRadius: AppRadii.pillBorder),
+      side: BorderSide(
+        color: isSelected
+            ? theme.colorScheme.primary.withValues(alpha: 0.45)
+            : theme.colorScheme.outline.withValues(alpha: 0.14),
+      ),
+      onSelected: (_) {
+        AppHaptics.selectionClick(context);
+        setState(() => _statusFilter = filter);
       },
     );
   }
@@ -630,107 +530,35 @@ class UserSplitDetailPage extends StatelessWidget {
     ProfileModel currentPartner,
   ) {
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final isPayer = split.payerId == splitVM.currentUserId;
     final partnerName = isPayer ? split.displayBorrower : split.displayPayer;
     final isSettled = split.status == 'settled';
+    final visual = CategoryIcons.forCategory(split.category);
 
     return Dismissible(
       key: Key(split.id),
       background: Container(
-        margin: const EdgeInsets.symmetric(vertical: 6),
+        margin: const EdgeInsets.symmetric(vertical: 4),
         decoration: BoxDecoration(
-          color: Colors.red,
-          borderRadius: BorderRadius.circular(16),
+          color: semantics.expense,
+          borderRadius: AppRadii.lgBorder,
         ),
         alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 16.0),
-        child: const Icon(Icons.delete, color: Colors.white),
+        padding: const EdgeInsets.only(right: 20),
+        child: const Icon(Icons.delete_rounded, color: Colors.white),
       ),
       direction: DismissDirection.endToStart,
-      confirmDismiss: (direction) async {
-        return await showDialog<bool>(
-          context: context,
-          builder: (context) {
-            final dialogTheme = Theme.of(context);
-            return AlertDialog(
-              icon: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.delete_forever_rounded,
-                  color: Colors.red,
-                  size: 32,
-                ),
-              ),
-              title: Text(
-                'Delete Split Expense',
-                style: dialogTheme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              content: const Text(
-                'Are you sure you want to delete this split expense? This action cannot be undone.',
-                textAlign: TextAlign.center,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-              actionsAlignment: MainAxisAlignment.spaceEvenly,
-              actions: [
-                OutlinedButton(
-                  onPressed: () {
-                    AppHaptics.selectionClick(context);
-                    Navigator.pop(context, false);
-                  },
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    side: BorderSide(
-                      color: dialogTheme.colorScheme.outline.withValues(
-                        alpha: 0.5,
-                      ),
-                    ),
-                  ),
-                  child: Text(
-                    'Cancel',
-                    style: TextStyle(color: dialogTheme.colorScheme.onSurface),
-                  ),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    AppHaptics.vibrate(context);
-                    Navigator.pop(context, true);
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.red.withValues(alpha: 0.1),
-                    foregroundColor: Colors.red,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
-                    ),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: const Text(
-                    'Delete',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      confirmDismiss: (_) => showAppConfirmDialog(
+        context: context,
+        title: 'Delete Split Expense',
+        message:
+            'Are you sure you want to delete this split expense? This action cannot be undone.',
+        icon: Icons.delete_forever_rounded,
+        confirmLabel: 'Delete',
+        isDestructive: true,
+      ),
       onDismissed: (_) async {
         final transactionVM = context.read<TransactionViewModel>();
         await splitVM.deleteSplitExpense(
@@ -740,23 +568,16 @@ class UserSplitDetailPage extends StatelessWidget {
       },
       child: Card(
         elevation: 0,
-        margin: const EdgeInsets.symmetric(vertical: 6),
+        margin: const EdgeInsets.symmetric(vertical: 4),
         clipBehavior: Clip.antiAlias,
         color: theme.colorScheme.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: theme.colorScheme.outline.withValues(alpha: 0.1),
-          ),
+          borderRadius: AppRadii.lgBorder,
+          side: BorderSide(color: semantics.cardBorder),
         ),
         child: ListTile(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 8,
-          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.lgBorder),
+          contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
           onTap: () async {
             AppHaptics.lightImpact(context);
             await Navigator.push(
@@ -770,30 +591,29 @@ class UserSplitDetailPage extends StatelessWidget {
             );
           },
           leading: Container(
-            padding: const EdgeInsets.all(10),
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               color: isSettled
-                  ? Colors.grey.withValues(alpha: 0.15)
-                  : (isPayer
-                        ? Colors.green.withValues(alpha: 0.1)
-                        : Colors.red.withValues(alpha: 0.1)),
-              shape: BoxShape.circle,
+                  ? theme.colorScheme.outline.withValues(alpha: 0.14)
+                  : visual.color.withValues(alpha: isDark ? 0.2 : 0.12),
+              borderRadius: AppRadii.mdBorder,
             ),
+            alignment: Alignment.center,
             child: Icon(
-              isSettled
-                  ? Icons.check_circle_outline
-                  : (isPayer ? Icons.arrow_downward : Icons.arrow_upward),
-              color: isSettled
-                  ? Colors.grey
-                  : (isPayer ? Colors.green : Colors.red),
-              size: 22,
+              isSettled ? Icons.check_circle_outline_rounded : visual.icon,
+              color: isSettled ? semantics.mutedText : visual.color,
+              size: 20,
             ),
           ),
           title: Text(
             split.description,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
               decoration: isSettled ? TextDecoration.lineThrough : null,
+              color: isSettled ? semantics.mutedText : null,
             ),
           ),
           subtitle: Column(
@@ -801,15 +621,18 @@ class UserSplitDetailPage extends StatelessWidget {
             children: [
               Text(
                 isPayer
-                    ? 'You paid ₹${split.totalAmount.toStringAsFixed(2)}'
-                    : '$partnerName paid ₹${split.totalAmount.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 12),
+                    ? 'You paid ${CurrencyFormatter.format(split.totalAmount, trimZeroDecimals: true)}'
+                    : '$partnerName paid ${CurrencyFormatter.format(split.totalAmount, trimZeroDecimals: true)}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
                 DateFormatter.formatDate(split.expenseDate.toLocal()),
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 11, color: semantics.mutedText),
               ),
             ],
           ),
@@ -825,26 +648,23 @@ class UserSplitDetailPage extends StatelessWidget {
                         ? 'settled'
                         : (isPayer ? 'you lent' : 'you borrowed'),
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       color: isSettled
-                          ? Colors.grey
-                          : (isPayer
-                                ? Colors.green.shade700
-                                : Colors.red.shade700),
+                          ? semantics.mutedText
+                          : (isPayer ? semantics.income : semantics.expense),
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '₹${split.amount.toStringAsFixed(2)}',
+                    CurrencyFormatter.format(split.amount),
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.bold,
                       color: isSettled
-                          ? Colors.grey
-                          : (isPayer
-                                ? Colors.green.shade600
-                                : Colors.red.shade600),
+                          ? semantics.mutedText
+                          : (isPayer ? semantics.income : semantics.expense),
                       decoration: isSettled ? TextDecoration.lineThrough : null,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -852,12 +672,10 @@ class UserSplitDetailPage extends StatelessWidget {
               PopupMenuButton<String>(
                 icon: Icon(
                   Icons.more_vert_rounded,
-                  size: 20,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                  size: 19,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: AppRadii.mdBorder),
                 onSelected: (value) async {
                   AppHaptics.selectionClick(context);
                   final txVM = Provider.of<TransactionViewModel>(
@@ -880,7 +698,7 @@ class UserSplitDetailPage extends StatelessWidget {
                     }
                   }
                 },
-                itemBuilder: (context) => [
+                itemBuilder: (_) => [
                   PopupMenuItem<String>(
                     value: 'toggle_status',
                     child: Row(
@@ -890,13 +708,17 @@ class UserSplitDetailPage extends StatelessWidget {
                               ? Icons.undo_rounded
                               : Icons.check_circle_outline_rounded,
                           size: 18,
-                          color: isSettled ? Colors.orange : Colors.green,
+                          color: isSettled
+                              ? semantics.warning
+                              : semantics.income,
                         ),
                         const SizedBox(width: 10),
                         Text(
                           isSettled ? 'Mark as Pending' : 'Mark as Settled',
                           style: TextStyle(
-                            color: isSettled ? Colors.orange : Colors.green,
+                            color: isSettled
+                                ? semantics.warning
+                                : semantics.income,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -921,24 +743,22 @@ class UserSplitDetailPage extends StatelessWidget {
     final nameController = TextEditingController(text: partner.displayName);
     final formKey = GlobalKey<FormState>();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (dialogCtx) {
         final theme = Theme.of(dialogCtx);
         return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
           icon: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
+              color: theme.colorScheme.primary.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.edit_rounded,
               color: theme.colorScheme.primary,
-              size: 32,
+              size: 28,
             ),
           ),
           title: Text(
@@ -955,12 +775,12 @@ class UserSplitDetailPage extends StatelessWidget {
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
                 labelText: 'Friend Name',
-                hintText: 'e.g. Alex Smith',
+                hintText: 'e.g. Rohan Verma',
                 prefixIcon: const Icon(Icons.person_outline_rounded),
                 filled: true,
                 fillColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: AppRadii.mdBorder,
                   borderSide: BorderSide.none,
                 ),
               ),
