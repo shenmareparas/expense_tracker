@@ -1,33 +1,49 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/profile.dart';
 import '../../models/split_expense.dart';
-import '../../utils/date_formatter.dart';
+import '../../theme/app_tokens.dart';
+import '../../utils/avatar_colors.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../utils/math_evaluator.dart';
 import '../../viewmodels/category_viewmodel.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
-import '../../widgets/app_dropdown.dart';
+import '../../widgets/category_chip_picker.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/math_operations_bar.dart';
+import '../../widgets/quick_date_time_row.dart';
+import 'widgets/split_options_sheet.dart';
+import 'widgets/split_partner_picker_sheet.dart';
 import 'widgets/split_payer_picker_sheet.dart';
+import 'widgets/split_summary_card.dart';
 
-enum SplitMode {
-  equally,
-  youOweFull,
-  partnerOwesFull,
-  exactAmounts,
-  percentages,
-  shares,
-}
+export 'widgets/split_summary_card.dart' show SplitMode;
 
 class AddSplitPage extends StatefulWidget {
   final ProfileModel? initialPartner;
   final SplitExpenseModel? splitExpense;
+  final String? initialAmount;
+  final String? initialDescription;
+  final String? initialCategory;
+  final String? initialPaymentMethod;
+  final DateTime? initialDate;
+  final TimeOfDay? initialTime;
 
-  const AddSplitPage({super.key, this.initialPartner, this.splitExpense});
+  const AddSplitPage({
+    super.key,
+    this.initialPartner,
+    this.splitExpense,
+    this.initialAmount,
+    this.initialDescription,
+    this.initialCategory,
+    this.initialPaymentMethod,
+    this.initialDate,
+    this.initialTime,
+  });
 
   @override
   State<AddSplitPage> createState() => _AddSplitPageState();
@@ -45,11 +61,9 @@ class _AddSplitPageState extends State<AddSplitPage> {
   ProfileModel? _payerPartner;
   SplitMode _splitMode = SplitMode.equally;
 
-  // Track who is included in equal split
   bool _includeMeInSplit = true;
   final Set<String> _includedPartnerIds = {};
 
-  // Custom Split Mode State: key is partner.id or 'current_user' for current user
   final Map<String, double> _exactAmounts = {};
   final Map<String, double> _percentages = {};
   final Map<String, int> _shares = {};
@@ -78,6 +92,25 @@ class _AddSplitPageState extends State<AddSplitPage> {
       _category = s.category;
       _selectedDate = s.expenseDate.toLocal();
       _selectedTime = TimeOfDay.fromDateTime(s.expenseDate.toLocal());
+    } else {
+      if (widget.initialAmount != null) {
+        _amountController.text = widget.initialAmount!;
+      }
+      if (widget.initialDescription != null) {
+        _descriptionController.text = widget.initialDescription!;
+      }
+      if (widget.initialCategory != null) {
+        _category = widget.initialCategory;
+      }
+      if (widget.initialPaymentMethod != null) {
+        _paymentMethod = widget.initialPaymentMethod!;
+      }
+      if (widget.initialDate != null) {
+        _selectedDate = widget.initialDate!;
+      }
+      if (widget.initialTime != null) {
+        _selectedTime = widget.initialTime!;
+      }
     }
 
     if (widget.initialPartner != null) {
@@ -85,6 +118,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
       _payerPartner = widget.initialPartner;
       _includedPartnerIds.add(widget.initialPartner!.id);
     }
+
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final categoryVM = Provider.of<CategoryViewModel>(context, listen: false);
       if (categoryVM.categories.isEmpty) {
@@ -111,108 +145,8 @@ class _AddSplitPageState extends State<AddSplitPage> {
       }
       if (!mounted) return;
 
-      // Initialize partner and payer state if editing an existing split expense
       if (widget.splitExpense != null) {
-        final s = widget.splitExpense!;
-        final matchingTx = transactionVM.findMatchingSplitTransaction(
-          description: s.description,
-          expenseDate: s.expenseDate,
-          totalAmount: s.totalAmount,
-        );
-        if (matchingTx != null) {
-          _paymentMethod = matchingTx.paymentMethod;
-        }
-        final sisterSplits = splitVM.getSisterSplits(s);
-        _initialSisterSplitIds = sisterSplits.map((sp) => sp.id).toList();
-        final currentUserId = splitVM.currentUserId;
-        final isUserPayer = s.payerId == currentUserId;
-
-        _iPaid = isUserPayer;
-        _selectedPartners.clear();
-        _includedPartnerIds.clear();
-
-        for (final split in sisterSplits) {
-          final partnerId = isUserPayer ? split.borrowerId : split.payerId;
-          final partner = splitVM.resolvePartnerProfile(
-            partnerId,
-            fallbackName: isUserPayer ? split.borrowerName : split.payerName,
-            fallbackEmail: isUserPayer ? split.borrowerEmail : split.payerEmail,
-          );
-
-          if (!_selectedPartners.any((p) => p.id == partner.id)) {
-            _selectedPartners.add(partner);
-          }
-          _includedPartnerIds.add(partner.id);
-
-          _exactAmounts[partnerId] = split.amount;
-          _exactAmountControllers[partnerId] = TextEditingController(
-            text: MathEvaluator.format(split.amount),
-          );
-
-          final pct = split.totalAmount > 0
-              ? (split.amount / split.totalAmount) * 100.0
-              : 0.0;
-          _percentages[partnerId] = pct;
-          _percentageControllers[partnerId] = TextEditingController(
-            text: pct.toStringAsFixed(1),
-          );
-
-          _shares[partnerId] = 1;
-        }
-
-        if (!isUserPayer && _selectedPartners.isNotEmpty) {
-          _payerPartner = _selectedPartners.first;
-        } else {
-          _payerPartner = null;
-        }
-
-        final totalBorrowersShare = sisterSplits.fold<double>(
-          0.0,
-          (sum, sp) => sum + sp.amount,
-        );
-        final userRetainedShare = s.totalAmount - totalBorrowersShare;
-
-        if (userRetainedShare > 0.01) {
-          _includeMeInSplit = true;
-          _exactAmounts['current_user'] = userRetainedShare;
-          _exactAmountControllers['current_user'] = TextEditingController(
-            text: MathEvaluator.format(userRetainedShare),
-          );
-          final userPct = s.totalAmount > 0
-              ? (userRetainedShare / s.totalAmount) * 100.0
-              : 0.0;
-          _percentages['current_user'] = userPct;
-          _percentageControllers['current_user'] = TextEditingController(
-            text: userPct.toStringAsFixed(1),
-          );
-          _shares['current_user'] = 1;
-        } else {
-          _includeMeInSplit = false;
-        }
-
-        if (sisterSplits.length == 1 &&
-            (s.amount - s.totalAmount).abs() < 0.05) {
-          _splitMode = isUserPayer
-              ? SplitMode.partnerOwesFull
-              : SplitMode.youOweFull;
-        } else {
-          final totalMembers =
-              _includedPartnerIds.length + (_includeMeInSplit ? 1 : 0);
-          final equalShare = totalMembers > 0
-              ? (s.totalAmount / totalMembers)
-              : 0.0;
-          final allEqual = sisterSplits.every(
-            (sp) => (sp.amount - equalShare).abs() < 0.05,
-          );
-
-          if (allEqual) {
-            _splitMode = SplitMode.equally;
-          } else {
-            _splitMode = SplitMode.exactAmounts;
-          }
-        }
-
-        if (mounted) setState(() {});
+        _hydrateFromExistingSplit(splitVM, transactionVM);
       }
 
       if (_category == null && categoryVM.expenseCategories.isNotEmpty) {
@@ -223,6 +157,119 @@ class _AddSplitPageState extends State<AddSplitPage> {
         });
       }
     });
+  }
+
+  void _hydrateFromExistingSplit(
+    SplitViewModel splitVM,
+    TransactionViewModel transactionVM,
+  ) {
+    final s = widget.splitExpense!;
+    final matchingTx = transactionVM.findMatchingSplitTransaction(
+      description: s.description,
+      expenseDate: s.expenseDate,
+      totalAmount: s.totalAmount,
+    );
+    if (matchingTx != null) {
+      _paymentMethod = matchingTx.paymentMethod;
+    }
+
+    final sisterSplits = splitVM.getSisterSplits(s);
+    _initialSisterSplitIds = sisterSplits.map((sp) => sp.id).toList();
+    final currentUserId = splitVM.currentUserId;
+    final isUserPayer = s.payerId == currentUserId;
+
+    _iPaid = isUserPayer;
+    _selectedPartners.clear();
+    _includedPartnerIds.clear();
+
+    for (final split in sisterSplits) {
+      final partnerId = isUserPayer ? split.borrowerId : split.payerId;
+      final partner = splitVM.resolvePartnerProfile(
+        partnerId,
+        fallbackName: isUserPayer ? split.borrowerName : split.payerName,
+        fallbackEmail: isUserPayer ? split.borrowerEmail : split.payerEmail,
+      );
+
+      if (!_selectedPartners.any((p) => p.id == partner.id)) {
+        _selectedPartners.add(partner);
+      }
+      _includedPartnerIds.add(partner.id);
+
+      _exactAmounts[partnerId] = split.amount;
+      _exactAmountControllers[partnerId] = TextEditingController(
+        text: MathEvaluator.format(split.amount),
+      );
+
+      final pct = split.totalAmount > 0
+          ? (split.amount / split.totalAmount) * 100.0
+          : 0.0;
+      _percentages[partnerId] = pct;
+      _percentageControllers[partnerId] = TextEditingController(
+        text: pct.toStringAsFixed(1),
+      );
+
+      _shares[partnerId] = 1;
+    }
+
+    if (!isUserPayer && _selectedPartners.isNotEmpty) {
+      _payerPartner = _selectedPartners.first;
+    } else {
+      _payerPartner = null;
+    }
+
+    final totalBorrowersShare = sisterSplits.fold<double>(
+      0.0,
+      (sum, sp) => sum + sp.amount,
+    );
+    final userRetainedShare = s.totalAmount - totalBorrowersShare;
+
+    if (userRetainedShare > 0.01) {
+      _includeMeInSplit = true;
+      _exactAmounts['current_user'] = userRetainedShare;
+      _exactAmountControllers['current_user'] = TextEditingController(
+        text: MathEvaluator.format(userRetainedShare),
+      );
+      final userPct = s.totalAmount > 0
+          ? (userRetainedShare / s.totalAmount) * 100.0
+          : 0.0;
+      _percentages['current_user'] = userPct;
+      _percentageControllers['current_user'] = TextEditingController(
+        text: userPct.toStringAsFixed(1),
+      );
+      _shares['current_user'] = 1;
+    } else {
+      _includeMeInSplit = false;
+    }
+
+    if (sisterSplits.length == 1 && (s.amount - s.totalAmount).abs() < 0.05) {
+      _splitMode = isUserPayer
+          ? SplitMode.partnerOwesFull
+          : SplitMode.youOweFull;
+    } else {
+      final totalMembers =
+          _includedPartnerIds.length + (_includeMeInSplit ? 1 : 0);
+      final equalShare = totalMembers > 0 ? (s.totalAmount / totalMembers) : 0.0;
+      final allEqual = sisterSplits.every(
+        (sp) => (sp.amount - equalShare).abs() < 0.05,
+      );
+      _splitMode = allEqual ? SplitMode.equally : SplitMode.exactAmounts;
+    }
+
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _amountFocusNode.dispose();
+    _amountController.dispose();
+    _descriptionController.dispose();
+    for (final c in _exactAmountControllers.values) {
+      c.dispose();
+    }
+    for (final c in _percentageControllers.values) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   void _evaluateAmount() {
@@ -241,18 +288,23 @@ class _AddSplitPageState extends State<AddSplitPage> {
     }
   }
 
-  @override
-  void dispose() {
-    _amountFocusNode.dispose();
-    _amountController.dispose();
-    _descriptionController.dispose();
-    for (final c in _exactAmountControllers.values) {
-      c.dispose();
-    }
-    for (final c in _percentageControllers.values) {
-      c.dispose();
-    }
-    super.dispose();
+  void _onDateChanged(DateTime picked) {
+    final now = DateTime.now();
+    setState(() {
+      _selectedDate = picked;
+      if (DateUtils.isSameDay(_selectedDate, now)) {
+        final chosen = DateTime(
+          _selectedDate.year,
+          _selectedDate.month,
+          _selectedDate.day,
+          _selectedTime.hour,
+          _selectedTime.minute,
+        );
+        if (chosen.isAfter(now)) {
+          _selectedTime = TimeOfDay.fromDateTime(now);
+        }
+      }
+    });
   }
 
   double get _totalAmount =>
@@ -277,13 +329,13 @@ class _AddSplitPageState extends State<AddSplitPage> {
     return _totalAmount / _includedMembersCount;
   }
 
-  // Exact Amounts Helpers
-  double _getExactAmount(String id) => _exactAmounts[id] ?? 0.0;
   double get _totalExactAmountsAllocated {
     double sum = 0;
-    if (_includeMeInSplit) sum += _getExactAmount('current_user');
+    if (_includeMeInSplit) sum += _exactAmounts['current_user'] ?? 0.0;
     for (final p in _selectedPartners) {
-      if (_includedPartnerIds.contains(p.id)) sum += _getExactAmount(p.id);
+      if (_includedPartnerIds.contains(p.id)) {
+        sum += _exactAmounts[p.id] ?? 0.0;
+      }
     }
     return sum;
   }
@@ -291,50 +343,51 @@ class _AddSplitPageState extends State<AddSplitPage> {
   double get _exactAmountsRemaining =>
       _totalAmount - _totalExactAmountsAllocated;
 
-  // Percentage Helpers
-  double _getPercentage(String id) => _percentages[id] ?? 0.0;
   double get _totalPercentagesAllocated {
     double sum = 0;
-    if (_includeMeInSplit) sum += _getPercentage('current_user');
+    if (_includeMeInSplit) sum += _percentages['current_user'] ?? 0.0;
     for (final p in _selectedPartners) {
-      if (_includedPartnerIds.contains(p.id)) sum += _getPercentage(p.id);
+      if (_includedPartnerIds.contains(p.id)) {
+        sum += _percentages[p.id] ?? 0.0;
+      }
     }
     return sum;
   }
 
   double get _percentagesRemaining => 100.0 - _totalPercentagesAllocated;
 
-  // Shares Helpers
-  int _getShares(String id) => _shares[id] ?? 1;
   int get _totalSharesAllocated {
     int sum = 0;
-    if (_includeMeInSplit) sum += _getShares('current_user');
+    if (_includeMeInSplit) sum += _shares['current_user'] ?? 1;
     for (final p in _selectedPartners) {
-      if (_includedPartnerIds.contains(p.id)) sum += _getShares(p.id);
+      if (_includedPartnerIds.contains(p.id)) {
+        sum += _shares[p.id] ?? 1;
+      }
     }
     return sum > 0 ? sum : 1;
   }
 
   double _getShareAmountForId(String id) {
     if (_totalAmount <= 0) return 0.0;
-    final shareCount = _getShares(id);
-    return (_totalAmount * shareCount) / _totalSharesAllocated;
+    return (_totalAmount * (_shares[id] ?? 1)) / _totalSharesAllocated;
   }
 
   double _getComputedShareForMember(String id) {
-    if (_splitMode == SplitMode.equally) {
-      final isIncluded = id == 'current_user'
-          ? _includeMeInSplit
-          : _includedPartnerIds.contains(id);
-      return isIncluded ? _perPersonShare : 0.0;
-    } else if (_splitMode == SplitMode.exactAmounts) {
-      return _getExactAmount(id);
-    } else if (_splitMode == SplitMode.percentages) {
-      return (_totalAmount * _getPercentage(id)) / 100.0;
-    } else if (_splitMode == SplitMode.shares) {
-      return _getShareAmountForId(id);
-    } else {
-      return _perPersonShare;
+    switch (_splitMode) {
+      case SplitMode.equally:
+        final isIncluded = id == 'current_user'
+            ? _includeMeInSplit
+            : _includedPartnerIds.contains(id);
+        return isIncluded ? _perPersonShare : 0.0;
+      case SplitMode.exactAmounts:
+        return _exactAmounts[id] ?? 0.0;
+      case SplitMode.percentages:
+        return (_totalAmount * (_percentages[id] ?? 0.0)) / 100.0;
+      case SplitMode.shares:
+        return _getShareAmountForId(id);
+      case SplitMode.youOweFull:
+      case SplitMode.partnerOwesFull:
+        return _perPersonShare;
     }
   }
 
@@ -342,117 +395,74 @@ class _AddSplitPageState extends State<AddSplitPage> {
     final count = _includedMembersCount;
     final defaultEqualAmount = count > 0 ? _totalAmount / count : 0.0;
     final defaultEqualPct = count > 0 ? 100.0 / count : 0.0;
-
     final allMemberIds = [
       'current_user',
       ..._selectedPartners.map((p) => p.id),
     ];
 
-    if (_exactAmounts.isEmpty) {
-      for (final id in allMemberIds) {
+    for (final id in allMemberIds) {
+      if (_exactAmounts.isEmpty) {
         _exactAmounts[id] = defaultEqualAmount;
-        _exactAmountControllers.putIfAbsent(
-          id,
-          () => TextEditingController(
-            text: defaultEqualAmount > 0
-                ? defaultEqualAmount.toStringAsFixed(2)
-                : '',
-          ),
-        );
       }
-    } else {
-      for (final id in allMemberIds) {
-        final val = _exactAmounts[id] ?? 0.0;
-        _exactAmountControllers.putIfAbsent(
-          id,
-          () => TextEditingController(
-            text: val > 0 ? val.toStringAsFixed(2) : '',
-          ),
-        );
-      }
-    }
+      final amt = _exactAmounts[id] ?? 0.0;
+      _exactAmountControllers.putIfAbsent(
+        id,
+        () => TextEditingController(
+          text: amt > 0 ? amt.toStringAsFixed(2) : '',
+        ),
+      );
 
-    if (_percentages.isEmpty) {
-      for (final id in allMemberIds) {
+      if (_percentages.isEmpty) {
         _percentages[id] = defaultEqualPct;
-        _percentageControllers.putIfAbsent(
-          id,
-          () => TextEditingController(
-            text: defaultEqualPct > 0 ? defaultEqualPct.toStringAsFixed(1) : '',
-          ),
-        );
       }
-    } else {
-      for (final id in allMemberIds) {
-        final val = _percentages[id] ?? 0.0;
-        _percentageControllers.putIfAbsent(
-          id,
-          () => TextEditingController(
-            text: val > 0 ? val.toStringAsFixed(1) : '',
-          ),
-        );
-      }
-    }
+      final pct = _percentages[id] ?? 0.0;
+      _percentageControllers.putIfAbsent(
+        id,
+        () => TextEditingController(
+          text: pct > 0 ? pct.toStringAsFixed(1) : '',
+        ),
+      );
 
-    if (_shares.isEmpty) {
-      for (final id in allMemberIds) {
-        _shares[id] = 1;
-      }
+      _shares.putIfAbsent(id, () => 1);
     }
   }
 
-  String get _payerDisplayName {
-    if (_iPaid) return 'you';
-    return _payerPartner?.displayName ?? 'partner';
-  }
+  String get _payerDisplayName =>
+      _iPaid ? 'you' : (_payerPartner?.displayName ?? 'partner');
 
   String get _splitModeSummary {
-    switch (_splitMode) {
-      case SplitMode.equally:
-        return 'equally';
-      case SplitMode.youOweFull:
-        final partnerName = _selectedPartners.isNotEmpty
-            ? _selectedPartners.first.displayName
-            : 'partner';
-        return 'you owe $partnerName full';
-      case SplitMode.partnerOwesFull:
-        final partnerName = _selectedPartners.isNotEmpty
-            ? _selectedPartners.first.displayName
-            : 'partner';
-        return '$partnerName owes you full';
-      case SplitMode.exactAmounts:
-        return 'by exact amounts';
-      case SplitMode.percentages:
-        return 'by %';
-      case SplitMode.shares:
-        return 'by shares';
-    }
+    final firstPartner = _selectedPartners.isNotEmpty
+        ? _selectedPartners.first.displayName
+        : 'partner';
+    return switch (_splitMode) {
+      SplitMode.equally => 'equally',
+      SplitMode.youOweFull => 'you owe $firstPartner full',
+      SplitMode.partnerOwesFull => '$firstPartner owes you full',
+      SplitMode.exactAmounts => 'by exact amounts',
+      SplitMode.percentages => 'by %',
+      SplitMode.shares => 'by shares',
+    };
   }
 
   String get _splitCalculationSubtext {
-    if (_totalAmount <= 0) return '(₹0.00/person)';
-    if (_splitMode == SplitMode.youOweFull) {
-      final partnerName = _selectedPartners.isNotEmpty
-          ? _selectedPartners.first.displayName
-          : 'partner';
-      return '(You owe $partnerName ₹${_totalAmount.toStringAsFixed(2)})';
-    }
-    if (_splitMode == SplitMode.partnerOwesFull) {
-      final partnerName = _selectedPartners.isNotEmpty
-          ? _selectedPartners.first.displayName
-          : 'partner';
-      return '($partnerName owes you ₹${_totalAmount.toStringAsFixed(2)})';
-    }
-    if (_splitMode == SplitMode.exactAmounts) {
-      return '(₹${_totalExactAmountsAllocated.toStringAsFixed(2)} of ₹${_totalAmount.toStringAsFixed(2)})';
-    }
-    if (_splitMode == SplitMode.percentages) {
-      return '(${_totalPercentagesAllocated.toStringAsFixed(1)}% of 100%)';
-    }
-    if (_splitMode == SplitMode.shares) {
-      return '($_totalSharesAllocated ${_totalSharesAllocated == 1 ? "share" : "shares"} total)';
-    }
-    return '(₹${_perPersonShare.toStringAsFixed(2)}/person)';
+    if (_totalAmount <= 0) return 'Enter amount to see split';
+    final firstPartner = _selectedPartners.isNotEmpty
+        ? _selectedPartners.first.displayName
+        : 'partner';
+    return switch (_splitMode) {
+      SplitMode.youOweFull =>
+        'Full bill owed to $firstPartner (${CurrencyFormatter.format(_totalAmount)})',
+      SplitMode.partnerOwesFull =>
+        'Full bill owed by $firstPartner (${CurrencyFormatter.format(_totalAmount)})',
+      SplitMode.exactAmounts =>
+        '${CurrencyFormatter.format(_totalExactAmountsAllocated)} of ${CurrencyFormatter.format(_totalAmount)} allocated',
+      SplitMode.percentages =>
+        '${_totalPercentagesAllocated.toStringAsFixed(1)}% of 100% allocated',
+      SplitMode.shares =>
+        '$_totalSharesAllocated ${_totalSharesAllocated == 1 ? 'share' : 'shares'} total',
+      SplitMode.equally =>
+        '${CurrencyFormatter.format(_perPersonShare)} / person',
+    };
   }
 
   bool get _isFormValid {
@@ -472,36 +482,24 @@ class _AddSplitPageState extends State<AddSplitPage> {
     return true;
   }
 
-  // ── Helper Avatar Builder ───────────────────────────────────────────────
-
   Widget _buildAvatar({
     required BuildContext context,
     required String name,
     double radius = 14,
     bool isCurrentUser = false,
   }) {
-    final theme = Theme.of(context);
-    final primary = theme.colorScheme.primary;
-    final secondary = theme.colorScheme.secondary;
-
-    return Container(
-      width: radius * 2,
-      height: radius * 2,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isCurrentUser
-              ? [primary, primary.withValues(alpha: 0.7)]
-              : [secondary, primary.withValues(alpha: 0.8)],
-        ),
-      ),
-      alignment: Alignment.center,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AvatarColors.forKey(
+      isCurrentUser ? 'current_user_me' : name,
+      isDark: isDark,
+    );
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: colors.background,
       child: Text(
         name.isNotEmpty ? name[0].toUpperCase() : '?',
         style: TextStyle(
-          color: Colors.white,
+          color: colors.foreground,
           fontSize: radius * 0.9,
           fontWeight: FontWeight.bold,
         ),
@@ -509,486 +507,38 @@ class _AddSplitPageState extends State<AddSplitPage> {
     );
   }
 
-  // ── Date and Time Pickers ───────────────────────────────────────────────
-
-  Future<void> _selectDate(BuildContext context) async {
-    AppHaptics.selectionClick(context);
-    final DateTime now = DateTime.now();
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate.isAfter(now) ? now : _selectedDate,
-      firstDate: DateTime(2000),
-      lastDate: now,
-    );
-    if (picked != null) {
-      setState(() {
-        _selectedDate = picked;
-        if (DateUtils.isSameDay(_selectedDate, now)) {
-          final chosenDateTime = DateTime(
-            _selectedDate.year,
-            _selectedDate.month,
-            _selectedDate.day,
-            _selectedTime.hour,
-            _selectedTime.minute,
-          );
-          if (chosenDateTime.isAfter(now)) {
-            _selectedTime = TimeOfDay.fromDateTime(now);
-          }
-        }
-      });
-    }
-  }
-
-  Future<void> _selectTime(BuildContext context) async {
-    AppHaptics.selectionClick(context);
-    final TimeOfDay? picked = await showTimePicker(
-      context: context,
-      initialTime: _selectedTime,
-    );
-    if (picked != null) {
-      final now = DateTime.now();
-      final chosenDateTime = DateTime(
-        _selectedDate.year,
-        _selectedDate.month,
-        _selectedDate.day,
-        picked.hour,
-        picked.minute,
-      );
-      if (chosenDateTime.isAfter(now)) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Cannot select a future time.')),
-          );
-        }
-        return;
-      }
-      setState(() {
-        _selectedTime = picked;
-      });
-    }
-  }
-
-  // ── Modals / Bottom Sheets ──────────────────────────────────────────────
-
   void _showAddPartnerSheet(SplitViewModel splitVM) {
     AppHaptics.selectionClick(context);
-    String searchQuery = '';
-
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final theme = Theme.of(ctx);
-        final isDark = theme.brightness == Brightness.dark;
-
-        return StatefulBuilder(
-          builder: (modalCtx, setModalState) {
-            final allProfiles = splitVM.orderedPartnerProfiles
-                .where((p) => !splitVM.isFriendHidden(p.id))
-                .toList();
-
-            final filteredProfiles = searchQuery.trim().isEmpty
-                ? allProfiles
-                : allProfiles.where((p) {
-                    final q = searchQuery.toLowerCase();
-                    return p.displayName.toLowerCase().contains(q) ||
-                        p.email.toLowerCase().contains(q);
-                  }).toList();
-
-            final selectedCount = _selectedPartners.length;
-
-            return Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
-              ),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0A0A0A)
-                    : theme.colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
-                ),
-                border: Border.all(
-                  color: theme.colorScheme.outline.withValues(
-                    alpha: isDark ? 0.15 : 0.08,
-                  ),
-                ),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.of(modalCtx).viewInsets.bottom,
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Header
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 16,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primaryContainer
-                                .withValues(alpha: isDark ? 0.3 : 0.6),
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(28),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.group_add_rounded,
-                                    color: theme.colorScheme.primary,
-                                    size: 24,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Add Friends to Split',
-                                        style: theme.textTheme.titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                      ),
-                                      Text(
-                                        selectedCount == 0
-                                            ? 'Tap friends to select'
-                                            : '$selectedCount friend${selectedCount > 1 ? 's' : ''} selected',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: theme.colorScheme.primary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  color: theme.colorScheme.onSurface,
-                                ),
-                                onPressed: () => Navigator.pop(ctx),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Search bar
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                          child: TextField(
-                            decoration: InputDecoration(
-                              hintText: 'Search friends...',
-                              prefixIcon: const Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                              ),
-                              suffixIcon: searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(
-                                        Icons.clear_rounded,
-                                        size: 18,
-                                      ),
-                                      onPressed: () {
-                                        setModalState(() {
-                                          searchQuery = '';
-                                        });
-                                      },
-                                    )
-                                  : null,
-                              filled: true,
-                              fillColor: isDark
-                                  ? Colors.white.withValues(alpha: 0.05)
-                                  : theme.colorScheme.surfaceContainerHighest
-                                        .withValues(alpha: 0.4),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 10,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                            onChanged: (val) {
-                              setModalState(() {
-                                searchQuery = val;
-                              });
-                            },
-                          ),
-                        ),
-
-                        // Scrollable content area (Add new person + Friends list / Empty state)
-                        Flexible(
-                          child: SingleChildScrollView(
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // Add New Person Action Tile
-                                ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 2,
-                                  ),
-                                  leading: Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.primary
-                                          .withValues(alpha: 0.15),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.person_add_alt_1_rounded,
-                                      color: theme.colorScheme.primary,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    'Add new person',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: theme.colorScheme.primary,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    'Add someone not registered yet',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.5),
-                                    ),
-                                  ),
-                                  trailing: Icon(
-                                    Icons.arrow_forward_ios_rounded,
-                                    size: 14,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                  onTap: () {
-                                    _showAddNewPersonDialog(
-                                      splitVM,
-                                      onAdded: () {
-                                        setModalState(() {});
-                                      },
-                                    );
-                                  },
-                                ),
-                                Divider(
-                                  height: 1,
-                                  color: theme.colorScheme.outline.withValues(
-                                    alpha: 0.12,
-                                  ),
-                                ),
-
-                                // Friends List or Empty State
-                                if (filteredProfiles.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.all(24.0),
-                                    child: Center(
-                                      child: Text(
-                                        searchQuery.isNotEmpty
-                                            ? 'No friends found matching "$searchQuery"'
-                                            : 'No friends available. Add someone above!',
-                                        style: TextStyle(
-                                          color: theme.colorScheme.onSurface
-                                              .withValues(alpha: 0.6),
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  ListView.separated(
-                                    shrinkWrap: true,
-                                    physics:
-                                        const NeverScrollableScrollPhysics(),
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 4,
-                                    ),
-                                    itemCount: filteredProfiles.length,
-                                    separatorBuilder: (context, index) =>
-                                        Divider(
-                                          height: 1,
-                                          color: theme.colorScheme.outline
-                                              .withValues(alpha: 0.08),
-                                        ),
-                                    itemBuilder: (context, index) {
-                                      final partner = filteredProfiles[index];
-                                      final isSelected = _selectedPartners.any(
-                                        (p) => p.id == partner.id,
-                                      );
-
-                                      return ListTile(
-                                        selected: isSelected,
-                                        selectedTileColor: theme
-                                            .colorScheme
-                                            .primary
-                                            .withValues(
-                                              alpha: isDark ? 0.12 : 0.06,
-                                            ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 20,
-                                              vertical: 4,
-                                            ),
-                                        leading: _buildAvatar(
-                                          context: context,
-                                          name: partner.displayName,
-                                          radius: 18,
-                                        ),
-                                        title: Text(
-                                          partner.displayName,
-                                          style: TextStyle(
-                                            fontWeight: isSelected
-                                                ? FontWeight.bold
-                                                : FontWeight.w600,
-                                            color: isSelected
-                                                ? theme.colorScheme.primary
-                                                : null,
-                                          ),
-                                        ),
-                                        subtitle: Text(
-                                          partner.email,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: theme.colorScheme.onSurface
-                                                .withValues(alpha: 0.6),
-                                          ),
-                                        ),
-                                        trailing: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 200,
-                                          ),
-                                          width: 28,
-                                          height: 28,
-                                          decoration: BoxDecoration(
-                                            color: isSelected
-                                                ? theme.colorScheme.primary
-                                                : Colors.transparent,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: isSelected
-                                                  ? theme.colorScheme.primary
-                                                  : theme.colorScheme.outline
-                                                        .withValues(alpha: 0.4),
-                                              width: 2,
-                                            ),
-                                          ),
-                                          child: isSelected
-                                              ? const Icon(
-                                                  Icons.check_rounded,
-                                                  size: 18,
-                                                  color: Colors.white,
-                                                )
-                                              : null,
-                                        ),
-                                        onTap: () {
-                                          AppHaptics.selectionClick(context);
-                                          setState(() {
-                                            if (isSelected) {
-                                              _selectedPartners.removeWhere(
-                                                (p) => p.id == partner.id,
-                                              );
-                                              _includedPartnerIds.remove(
-                                                partner.id,
-                                              );
-                                              if (_payerPartner?.id ==
-                                                  partner.id) {
-                                                _payerPartner =
-                                                    _selectedPartners.isNotEmpty
-                                                    ? _selectedPartners.first
-                                                    : null;
-                                              }
-                                            } else {
-                                              _selectedPartners.add(partner);
-                                              _includedPartnerIds.add(
-                                                partner.id,
-                                              );
-                                              if (!_iPaid &&
-                                                  _payerPartner == null) {
-                                                _payerPartner = partner;
-                                              }
-                                            }
-                                          });
-                                          setModalState(() {});
-                                        },
-                                      );
-                                    },
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Bottom "Done" Action Bar
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF0A0A0A)
-                                : theme.colorScheme.surface,
-                            border: Border(
-                              top: BorderSide(
-                                color: theme.colorScheme.outline.withValues(
-                                  alpha: isDark ? 0.15 : 0.08,
-                                ),
-                              ),
-                            ),
-                          ),
-                          child: SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: FilledButton(
-                              onPressed: () {
-                                AppHaptics.lightImpact(context);
-                                Navigator.pop(ctx);
-                              },
-                              style: FilledButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              child: Text(
-                                selectedCount > 0
-                                    ? 'Done ($selectedCount Selected)'
-                                    : 'Done',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => SplitPartnerPickerSheet(
+        splitVM: splitVM,
+        selectedPartners: _selectedPartners,
+        onTogglePartner: (partner) {
+          setState(() {
+            final exists = _selectedPartners.any((p) => p.id == partner.id);
+            if (exists) {
+              _selectedPartners.removeWhere((p) => p.id == partner.id);
+              _includedPartnerIds.remove(partner.id);
+              if (_payerPartner?.id == partner.id) {
+                _payerPartner = _selectedPartners.isNotEmpty
+                    ? _selectedPartners.first
+                    : null;
+              }
+            } else {
+              _selectedPartners.add(partner);
+              _includedPartnerIds.add(partner.id);
+              if (!_iPaid && _payerPartner == null) {
+                _payerPartner = partner;
+              }
+            }
+          });
+        },
+        onAddNewPerson: (onAdded) =>
+            _showAddNewPersonDialog(splitVM, onAdded: onAdded),
+      ),
     );
   }
 
@@ -999,24 +549,22 @@ class _AddSplitPageState extends State<AddSplitPage> {
     final nameController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (dialogCtx) {
         final theme = Theme.of(dialogCtx);
         return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
           icon: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
+              color: theme.colorScheme.primary.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.person_add_rounded,
               color: theme.colorScheme.primary,
-              size: 32,
+              size: 28,
             ),
           ),
           title: Text(
@@ -1042,14 +590,14 @@ class _AddSplitPageState extends State<AddSplitPage> {
                   textCapitalization: TextCapitalization.words,
                   decoration: InputDecoration(
                     labelText: 'Person Name',
-                    hintText: 'e.g. John Doe',
+                    hintText: 'e.g. Rohan Verma',
                     prefixIcon: const Icon(Icons.person_outline_rounded),
                     filled: true,
                     fillColor: theme.colorScheme.onSurface.withValues(
                       alpha: 0.05,
                     ),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: AppRadii.mdBorder,
                       borderSide: BorderSide.none,
                     ),
                   ),
@@ -1104,14 +652,15 @@ class _AddSplitPageState extends State<AddSplitPage> {
 
   void _showChoosePayerSheet() {
     AppHaptics.selectionClick(context);
-    final splitVM = context.read<SplitViewModel>();
-    final currentUserName = splitVM.currentUserDisplayName;
+    final currentUserName = context
+        .read<SplitViewModel>()
+        .currentUserDisplayName;
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => SplitPayerPickerSheet(
+      builder: (_) => SplitPayerPickerSheet(
         selectedPartners: _selectedPartners,
         currentUserName: currentUserName,
         iPaid: _iPaid,
@@ -1129,985 +678,82 @@ class _AddSplitPageState extends State<AddSplitPage> {
 
   void _showChooseSplitOptionsSheet() {
     AppHaptics.selectionClick(context);
-    final partnerName = _selectedPartners.isNotEmpty
-        ? _selectedPartners.first.displayName
-        : 'partner';
-    final amountFormatted = _totalAmount > 0
-        ? _totalAmount.toStringAsFixed(2)
-        : '0.00';
     final currentUserName = context
         .read<SplitViewModel>()
         .currentUserDisplayName;
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (modalContext, setModalState) {
-            final theme = Theme.of(modalContext);
-            final isDark = theme.brightness == Brightness.dark;
-
-            return Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(modalContext).height * 0.88,
-              ),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0A0A0A)
-                    : theme.colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
-                ),
-                border: Border.all(
-                  color: theme.colorScheme.outline.withValues(
-                    alpha: isDark ? 0.15 : 0.08,
-                  ),
-                ),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.of(modalContext).viewInsets.bottom,
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Pinned Header
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 16,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primaryContainer
-                                .withValues(alpha: isDark ? 0.3 : 0.6),
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(28),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.call_split_rounded,
-                                    color: theme.colorScheme.primary,
-                                    size: 22,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    'Choose Split Options',
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.bold),
-                                  ),
-                                ],
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  color: theme.colorScheme.onSurface,
-                                ),
-                                onPressed: () => Navigator.pop(ctx),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Scrollable Body
-                        Flexible(
-                          child: SingleChildScrollView(
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const SizedBox(height: 16),
-
-                                // 3 Preset Options
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _buildPresetButton(
-                                        context: modalContext,
-                                        label: 'Split the expense',
-                                        isSelected:
-                                            _splitMode == SplitMode.equally,
-                                        onTap: () {
-                                          AppHaptics.selectionClick(context);
-                                          setState(
-                                            () =>
-                                                _splitMode = SplitMode.equally,
-                                          );
-                                          setModalState(() {});
-                                        },
-                                      ),
-                                      const SizedBox(height: 8),
-
-                                      _buildPresetButton(
-                                        context: modalContext,
-                                        label:
-                                            'You owe $partnerName ₹$amountFormatted',
-                                        isSelected:
-                                            _splitMode == SplitMode.youOweFull,
-                                        onTap: () {
-                                          AppHaptics.selectionClick(context);
-                                          setState(() {
-                                            _splitMode = SplitMode.youOweFull;
-                                            _iPaid = false;
-                                            if (_selectedPartners.isNotEmpty) {
-                                              _payerPartner =
-                                                  _selectedPartners.first;
-                                            }
-                                          });
-                                          setModalState(() {});
-                                        },
-                                      ),
-                                      const SizedBox(height: 8),
-
-                                      _buildPresetButton(
-                                        context: modalContext,
-                                        label:
-                                            '$partnerName owes you ₹$amountFormatted',
-                                        isSelected:
-                                            _splitMode ==
-                                            SplitMode.partnerOwesFull,
-                                        onTap: () {
-                                          AppHaptics.selectionClick(context);
-                                          setState(() {
-                                            _splitMode =
-                                                SplitMode.partnerOwesFull;
-                                            _iPaid = true;
-                                          });
-                                          setModalState(() {});
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                                const SizedBox(height: 16),
-                                Divider(
-                                  height: 1,
-                                  color: theme.colorScheme.outline.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                ),
-
-                                // Split Mode Icons Bar
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 12,
-                                  ),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? Colors.white.withValues(alpha: 0.05)
-                                          : theme
-                                                .colorScheme
-                                                .surfaceContainerHighest
-                                                .withValues(alpha: 0.5),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: theme.colorScheme.outline
-                                            .withValues(alpha: 0.1),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        _buildModeTabIcon(
-                                          context: modalContext,
-                                          label: '=',
-                                          isSelected:
-                                              _splitMode == SplitMode.equally,
-                                          onTap: () {
-                                            AppHaptics.selectionClick(context);
-                                            setState(
-                                              () => _splitMode =
-                                                  SplitMode.equally,
-                                            );
-                                            setModalState(() {});
-                                          },
-                                        ),
-                                        _buildModeTabIcon(
-                                          context: modalContext,
-                                          label: '1.23',
-                                          isSelected:
-                                              _splitMode ==
-                                              SplitMode.exactAmounts,
-                                          onTap: () {
-                                            AppHaptics.selectionClick(context);
-                                            setState(() {
-                                              _splitMode =
-                                                  SplitMode.exactAmounts;
-                                              _initializeCustomSplitState();
-                                            });
-                                            setModalState(() {});
-                                          },
-                                        ),
-                                        _buildModeTabIcon(
-                                          context: modalContext,
-                                          label: '%',
-                                          isSelected:
-                                              _splitMode ==
-                                              SplitMode.percentages,
-                                          onTap: () {
-                                            AppHaptics.selectionClick(context);
-                                            setState(() {
-                                              _splitMode =
-                                                  SplitMode.percentages;
-                                              _initializeCustomSplitState();
-                                            });
-                                            setModalState(() {});
-                                          },
-                                        ),
-                                        _buildModeTabIcon(
-                                          context: modalContext,
-                                          label: '===',
-                                          isSelected:
-                                              _splitMode == SplitMode.shares,
-                                          onTap: () {
-                                            AppHaptics.selectionClick(context);
-                                            setState(() {
-                                              _splitMode = SplitMode.shares;
-                                              _initializeCustomSplitState();
-                                            });
-                                            setModalState(() {});
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-
-                                // Mode Title and Remaining Balance / Status Pill
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 6,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        _splitMode == SplitMode.equally
-                                            ? 'Split equally'
-                                            : _splitMode ==
-                                                  SplitMode.exactAmounts
-                                            ? 'Split by exact amounts'
-                                            : _splitMode ==
-                                                  SplitMode.percentages
-                                            ? 'Split by percentages'
-                                            : _splitMode == SplitMode.shares
-                                            ? 'Split by shares'
-                                            : 'Split expense',
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      if (_splitMode == SplitMode.exactAmounts)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                _exactAmountsRemaining.abs() <=
-                                                    0.05
-                                                ? Colors.green.withValues(
-                                                    alpha: 0.15,
-                                                  )
-                                                : Colors.orange.withValues(
-                                                    alpha: 0.15,
-                                                  ),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            _exactAmountsRemaining.abs() <= 0.05
-                                                ? '₹0.00 left'
-                                                : (_exactAmountsRemaining > 0
-                                                      ? '₹${_exactAmountsRemaining.toStringAsFixed(2)} left'
-                                                      : '₹${(-_exactAmountsRemaining).toStringAsFixed(2)} over'),
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
-                                              color:
-                                                  _exactAmountsRemaining
-                                                          .abs() <=
-                                                      0.05
-                                                  ? Colors.green
-                                                  : Colors.orange,
-                                            ),
-                                          ),
-                                        )
-                                      else if (_splitMode ==
-                                          SplitMode.percentages)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                _percentagesRemaining.abs() <=
-                                                    0.5
-                                                ? Colors.green.withValues(
-                                                    alpha: 0.15,
-                                                  )
-                                                : Colors.orange.withValues(
-                                                    alpha: 0.15,
-                                                  ),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            _percentagesRemaining.abs() <= 0.5
-                                                ? '0% left'
-                                                : (_percentagesRemaining > 0
-                                                      ? '${_percentagesRemaining.toStringAsFixed(1)}% left'
-                                                      : '${(-_percentagesRemaining).toStringAsFixed(1)}% over'),
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
-                                              color:
-                                                  _percentagesRemaining.abs() <=
-                                                      0.5
-                                                  ? Colors.green
-                                                  : Colors.orange,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-
-                                // Members Rows for Selected Mode
-                                if (_splitMode == SplitMode.equally) ...[
-                                  // Members Checkboxes & Share Amount
-                                  ..._selectedPartners.map((partner) {
-                                    final isIncluded = _includedPartnerIds
-                                        .contains(partner.id);
-                                    final share = isIncluded
-                                        ? _perPersonShare
-                                        : 0.0;
-                                    return CheckboxListTile(
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                          ),
-                                      activeColor: theme.colorScheme.primary,
-                                      value: isIncluded,
-                                      onChanged: (val) {
-                                        AppHaptics.selectionClick(context);
-                                        setState(() {
-                                          if (val == true) {
-                                            _includedPartnerIds.add(partner.id);
-                                          } else {
-                                            if (_includedMembersCount > 1) {
-                                              _includedPartnerIds.remove(
-                                                partner.id,
-                                              );
-                                            }
-                                          }
-                                        });
-                                        setModalState(() {});
-                                      },
-                                      secondary: _buildAvatar(
-                                        context: context,
-                                        name: partner.displayName,
-                                        radius: 18,
-                                      ),
-                                      title: Text(
-                                        partner.displayName,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      subtitle: Text(
-                                        '₹${share.toStringAsFixed(2)}',
-                                        style: TextStyle(
-                                          color: isIncluded
-                                              ? (isDark
-                                                    ? Colors.white70
-                                                    : Colors.black87)
-                                              : Colors.grey,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    );
-                                  }),
-
-                                  // Current User Checkbox
-                                  CheckboxListTile(
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                    ),
-                                    activeColor: theme.colorScheme.primary,
-                                    value: _includeMeInSplit,
-                                    onChanged: (val) {
-                                      AppHaptics.selectionClick(context);
-                                      setState(() {
-                                        if (val == true) {
-                                          _includeMeInSplit = true;
-                                        } else {
-                                          if (_includedMembersCount > 1) {
-                                            _includeMeInSplit = false;
-                                          }
-                                        }
-                                      });
-                                      setModalState(() {});
-                                    },
-                                    secondary: _buildAvatar(
-                                      context: context,
-                                      name: currentUserName,
-                                      radius: 18,
-                                      isCurrentUser: true,
-                                    ),
-                                    title: Text(
-                                      '$currentUserName (You)',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      '₹${(_includeMeInSplit ? _perPersonShare : 0.0).toStringAsFixed(2)}',
-                                      style: TextStyle(
-                                        color: _includeMeInSplit
-                                            ? (isDark
-                                                  ? Colors.white70
-                                                  : Colors.black87)
-                                            : Colors.grey,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ] else if (_splitMode ==
-                                    SplitMode.exactAmounts) ...[
-                                  // Exact Amount Rows
-                                  ..._selectedPartners.map((partner) {
-                                    return _buildExactAmountRow(
-                                      context: modalContext,
-                                      id: partner.id,
-                                      name: partner.displayName,
-                                      isCurrentUser: false,
-                                      setModalState: setModalState,
-                                    );
-                                  }),
-                                  _buildExactAmountRow(
-                                    context: modalContext,
-                                    id: 'current_user',
-                                    name: '$currentUserName (You)',
-                                    isCurrentUser: true,
-                                    setModalState: setModalState,
-                                  ),
-                                ] else if (_splitMode ==
-                                    SplitMode.percentages) ...[
-                                  // Percentage Rows
-                                  ..._selectedPartners.map((partner) {
-                                    return _buildPercentageRow(
-                                      context: modalContext,
-                                      id: partner.id,
-                                      name: partner.displayName,
-                                      isCurrentUser: false,
-                                      setModalState: setModalState,
-                                    );
-                                  }),
-                                  _buildPercentageRow(
-                                    context: modalContext,
-                                    id: 'current_user',
-                                    name: '$currentUserName (You)',
-                                    isCurrentUser: true,
-                                    setModalState: setModalState,
-                                  ),
-                                ] else if (_splitMode == SplitMode.shares) ...[
-                                  // Shares Rows
-                                  ..._selectedPartners.map((partner) {
-                                    return _buildSharesRow(
-                                      context: modalContext,
-                                      id: partner.id,
-                                      name: partner.displayName,
-                                      isCurrentUser: false,
-                                      setModalState: setModalState,
-                                    );
-                                  }),
-                                  _buildSharesRow(
-                                    context: modalContext,
-                                    id: 'current_user',
-                                    name: '$currentUserName (You)',
-                                    isCurrentUser: true,
-                                    setModalState: setModalState,
-                                  ),
-                                ],
-
-                                const SizedBox(height: 16),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Bottom Done Button
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF0A0A0A)
-                                : theme.colorScheme.surface,
-                            border: Border(
-                              top: BorderSide(
-                                color: theme.colorScheme.outline.withValues(
-                                  alpha: isDark ? 0.15 : 0.08,
-                                ),
-                              ),
-                            ),
-                          ),
-                          child: SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: FilledButton(
-                              onPressed: () {
-                                AppHaptics.lightImpact(context);
-                                Navigator.pop(ctx);
-                              },
-                              style: FilledButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              child: const Text(
-                                'Done',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildExactAmountRow({
-    required BuildContext context,
-    required String id,
-    required String name,
-    required bool isCurrentUser,
-    required StateSetter setModalState,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final currentVal = _getExactAmount(id);
-    final controller = _exactAmountControllers.putIfAbsent(
-      id,
-      () => TextEditingController(
-        text: currentVal > 0 ? currentVal.toStringAsFixed(2) : '',
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-      child: Row(
-        children: [
-          _buildAvatar(
-            context: context,
-            name: name,
-            radius: 18,
-            isCurrentUser: isCurrentUser,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              name,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          SizedBox(
-            width: 110,
-            height: 40,
-            child: TextField(
-              controller: controller,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textInputAction: TextInputAction.next,
-              scrollPadding: const EdgeInsets.only(bottom: 80),
-              textAlign: TextAlign.end,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-              decoration: InputDecoration(
-                prefixText: '₹ ',
-                prefixStyle: TextStyle(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-                hintText: '0.00',
-                filled: true,
-                fillColor: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.4,
-                      ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-              onChanged: (val) {
-                final parsed = double.tryParse(val) ?? 0.0;
-                _exactAmounts[id] = parsed;
-                setState(() {});
-                setModalState(() {});
-              },
-            ),
-          ),
-        ],
+      builder: (_) => SplitOptionsSheet(
+        selectedPartners: _selectedPartners,
+        currentUserName: currentUserName,
+        totalAmount: _totalAmount,
+        splitMode: _splitMode,
+        includeMeInSplit: _includeMeInSplit,
+        includedPartnerIds: _includedPartnerIds,
+        includedMembersCount: _includedMembersCount,
+        perPersonShare: _perPersonShare,
+        exactAmounts: _exactAmounts,
+        percentages: _percentages,
+        shares: _shares,
+        exactAmountControllers: _exactAmountControllers,
+        percentageControllers: _percentageControllers,
+        exactAmountsRemaining: _exactAmountsRemaining,
+        percentagesRemaining: _percentagesRemaining,
+        getShareAmountForId: _getShareAmountForId,
+        onModeChanged: (mode) {
+          setState(() {
+            _splitMode = mode;
+            if (mode == SplitMode.youOweFull) {
+              _iPaid = false;
+              if (_selectedPartners.isNotEmpty) {
+                _payerPartner = _selectedPartners.first;
+              }
+            } else if (mode == SplitMode.partnerOwesFull) {
+              _iPaid = true;
+            } else if (mode == SplitMode.exactAmounts ||
+                mode == SplitMode.percentages ||
+                mode == SplitMode.shares) {
+              _initializeCustomSplitState();
+            }
+          });
+        },
+        onToggleMe: (includeMe) {
+          setState(() {
+            if (includeMe || _includedMembersCount > 1) {
+              _includeMeInSplit = includeMe;
+            }
+          });
+        },
+        onTogglePartner: (partnerId, included) {
+          setState(() {
+            if (included) {
+              _includedPartnerIds.add(partnerId);
+            } else if (_includedMembersCount > 1) {
+              _includedPartnerIds.remove(partnerId);
+            }
+          });
+        },
+        onExactAmountChanged: (id, amount) {
+          setState(() => _exactAmounts[id] = amount);
+        },
+        onPercentageChanged: (id, pct) {
+          setState(() => _percentages[id] = pct);
+        },
+        onSharesChanged: (id, newShares) {
+          setState(() => _shares[id] = newShares);
+        },
       ),
     );
   }
-
-  Widget _buildPercentageRow({
-    required BuildContext context,
-    required String id,
-    required String name,
-    required bool isCurrentUser,
-    required StateSetter setModalState,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final currentVal = _getPercentage(id);
-    final computedAmt = (_totalAmount * currentVal) / 100.0;
-    final controller = _percentageControllers.putIfAbsent(
-      id,
-      () => TextEditingController(
-        text: currentVal > 0 ? currentVal.toStringAsFixed(1) : '',
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-      child: Row(
-        children: [
-          _buildAvatar(
-            context: context,
-            name: name,
-            radius: 18,
-            isCurrentUser: isCurrentUser,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '₹${computedAmt.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: 90,
-            height: 40,
-            child: TextField(
-              controller: controller,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textInputAction: TextInputAction.next,
-              scrollPadding: const EdgeInsets.only(bottom: 80),
-              textAlign: TextAlign.end,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-              decoration: InputDecoration(
-                suffixText: ' %',
-                suffixStyle: TextStyle(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-                hintText: '0',
-                filled: true,
-                fillColor: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.4,
-                      ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-              onChanged: (val) {
-                final parsed = double.tryParse(val) ?? 0.0;
-                _percentages[id] = parsed;
-                setState(() {});
-                setModalState(() {});
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSharesRow({
-    required BuildContext context,
-    required String id,
-    required String name,
-    required bool isCurrentUser,
-    required StateSetter setModalState,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final currentShares = _getShares(id);
-    final shareAmt = _getShareAmountForId(id);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-      child: Row(
-        children: [
-          _buildAvatar(
-            context: context,
-            name: name,
-            radius: 18,
-            isCurrentUser: isCurrentUser,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '₹${shareAmt.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : theme.colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.4,
-                    ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.remove_rounded, size: 18),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  onPressed: () {
-                    if (currentShares > 0) {
-                      AppHaptics.selectionClick(context);
-                      setState(() {
-                        _shares[id] = currentShares - 1;
-                      });
-                      setModalState(() {});
-                    }
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    '$currentShares',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  onPressed: () {
-                    AppHaptics.selectionClick(context);
-                    setState(() {
-                      _shares[id] = currentShares + 1;
-                    });
-                    setModalState(() {});
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPresetButton({
-    required BuildContext context,
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? theme.colorScheme.primary
-              : (isDark
-                    ? Colors.white.withValues(alpha: 0.06)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.5,
-                      )),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.outline.withValues(
-                    alpha: isDark ? 0.2 : 0.15,
-                  ),
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected
-                ? theme.colorScheme.onPrimary
-                : theme.colorScheme.onSurface,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-            fontSize: 14,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildModeTabIcon({
-    required BuildContext context,
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: isSelected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface.withValues(alpha: 0.5),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── Save Logic ──────────────────────────────────────────────────────────
 
   Future<void> _saveEntry() async {
     _evaluateAmount();
     if (!_isFormValid) return;
 
     AppHaptics.mediumImpact(context);
-
     final splitVM = Provider.of<SplitViewModel>(context, listen: false);
     final transactionVM = Provider.of<TransactionViewModel>(
       context,
@@ -2145,37 +791,31 @@ class _AddSplitPageState extends State<AddSplitPage> {
       } else if (_splitMode == SplitMode.partnerOwesFull) {
         explicitPayerId = currentUserId;
         borrowerIds = _selectedPartners.map((p) => p.id).toList();
+      } else if (_iPaid) {
+        explicitPayerId = currentUserId;
+        borrowerIds = _selectedPartners
+            .where((p) => _includedPartnerIds.contains(p.id))
+            .map((p) => p.id)
+            .toList();
       } else {
-        // Equal split
-        if (_iPaid) {
-          explicitPayerId = currentUserId;
-          borrowerIds = _selectedPartners
-              .where((p) => _includedPartnerIds.contains(p.id))
-              .map((p) => p.id)
-              .toList();
-        } else {
-          explicitPayerId = _payerPartner?.id;
-          final list = <String>[];
-          if (_includeMeInSplit && currentUserId != null) {
-            list.add(currentUserId);
-          }
-          for (final p in _selectedPartners) {
-            if (p.id != explicitPayerId && _includedPartnerIds.contains(p.id)) {
-              list.add(p.id);
-            }
-          }
-          borrowerIds = list;
+        explicitPayerId = _payerPartner?.id;
+        final list = <String>[];
+        if (_includeMeInSplit && currentUserId != null) {
+          list.add(currentUserId);
         }
+        for (final p in _selectedPartners) {
+          if (p.id != explicitPayerId && _includedPartnerIds.contains(p.id)) {
+            list.add(p.id);
+          }
+        }
+        borrowerIds = list;
       }
 
       final isEditing = widget.splitExpense != null;
-      final bool splitSuccess;
-
       final splitsList = <Map<String, dynamic>>[];
       if (_splitMode == SplitMode.exactAmounts ||
           _splitMode == SplitMode.percentages ||
           _splitMode == SplitMode.shares) {
-        // Build custom borrower splits
         for (final bId in borrowerIds) {
           final share = _getComputedShareForMember(bId);
           if (share > 0) {
@@ -2188,6 +828,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
         }
       }
 
+      final bool splitSuccess;
       if (isEditing) {
         final oldIds =
             _initialSisterSplitIds ??
@@ -2231,7 +872,6 @@ class _AddSplitPageState extends State<AddSplitPage> {
         return;
       }
 
-      // Sync personal transaction with the split expense
       final partnerNames = _selectedPartners
           .map((p) => p.displayName)
           .join(', ');
@@ -2266,24 +906,18 @@ class _AddSplitPageState extends State<AddSplitPage> {
               transactionDate: entryDateTime,
             );
           }
-        } else {
-          // If user didn't pay, remove any personal transaction that was previously logged
-          if (existingTx != null) {
-            await transactionVM.deleteTransaction(existingTx.id);
-          }
+        } else if (existingTx != null) {
+          await transactionVM.deleteTransaction(existingTx.id);
         }
-      } else {
-        // When the user paid the merchant on new split creation
-        if (_iPaid && _totalAmount > 0) {
-          await transactionVM.addTransaction(
-            amount: _totalAmount,
-            type: 'expense',
-            category: _category ?? 'General',
-            description: txDescription,
-            paymentMethod: _paymentMethod,
-            transactionDate: entryDateTime,
-          );
-        }
+      } else if (_iPaid && _totalAmount > 0) {
+        await transactionVM.addTransaction(
+          amount: _totalAmount,
+          type: 'expense',
+          category: _category ?? 'General',
+          description: txDescription,
+          paymentMethod: _paymentMethod,
+          transactionDate: entryDateTime,
+        );
       }
 
       if (mounted) {
@@ -2291,87 +925,68 @@ class _AddSplitPageState extends State<AddSplitPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Failed to save entry: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save entry: $e')));
       }
     }
   }
 
-  // ── Build Main UI ────────────────────────────────────────────────────────
+  Future<void> _confirmDelete() async {
+    final splitVM = context.read<SplitViewModel>();
+    final transactionVM = context.read<TransactionViewModel>();
+    final nav = Navigator.of(context);
+
+    final confirm = await showAppConfirmDialog(
+      context: context,
+      title: 'Delete Split Expense',
+      message:
+          'Are you sure you want to delete this split expense? This will also remove the corresponding personal transaction.',
+      icon: Icons.delete_forever_rounded,
+      confirmLabel: 'Delete',
+      isDestructive: true,
+    );
+
+    if (confirm && mounted) {
+      final oldIds =
+          _initialSisterSplitIds ??
+          splitVM
+              .getSisterSplits(widget.splitExpense!)
+              .map((s) => s.id)
+              .toList();
+      for (final splitId in oldIds) {
+        await splitVM.deleteSplitExpense(
+          splitId,
+          transactionVM: transactionVM,
+        );
+      }
+      if (mounted) nav.pop(true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isEditing = widget.splitExpense != null;
+    final accentColor = theme.colorScheme.primary;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isEditing ? 'Edit Split Expense' : 'Add Split Expense'),
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
-          onPressed: () => Navigator.pop(context),
+        title: Text(
+          isEditing ? 'Edit Split Expense' : 'Split Expense',
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
           if (isEditing)
             IconButton(
-              icon: const Icon(
+              icon: Icon(
                 Icons.delete_outline_rounded,
-                color: Colors.redAccent,
+                color: semantics.expense,
               ),
-              onPressed: () async {
-                AppHaptics.vibrate(context);
-                final splitVM = context.read<SplitViewModel>();
-                final transactionVM = context.read<TransactionViewModel>();
-                final nav = Navigator.of(context);
-
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Delete Split Expense'),
-                    content: const Text(
-                      'Are you sure you want to delete this split expense? This will also remove the corresponding personal transaction.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.red.withValues(alpha: 0.1),
-                          foregroundColor: Colors.red,
-                        ),
-                        child: const Text(
-                          'Delete',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-
-                if (confirm == true && mounted) {
-                  final oldIds =
-                      _initialSisterSplitIds ??
-                      splitVM
-                          .getSisterSplits(widget.splitExpense!)
-                          .map((s) => s.id)
-                          .toList();
-                  for (final splitId in oldIds) {
-                    await splitVM.deleteSplitExpense(
-                      splitId,
-                      transactionVM: transactionVM,
-                    );
-                  }
-                  if (mounted) {
-                    nav.pop(true);
-                  }
-                }
-              },
+              tooltip: 'Delete split expense',
+              onPressed: _confirmDelete,
             ),
         ],
       ),
@@ -2379,539 +994,278 @@ class _AddSplitPageState extends State<AddSplitPage> {
         builder: (context, categoryVM, splitVM, child) {
           final isSaving = splitVM.isSaving;
           final categories = categoryVM.expenseCategories;
+          final impact = computeSplitImpactSummary(
+            totalAmount: _totalAmount,
+            iPaid: _iPaid,
+            includeMeInSplit: _includeMeInSplit,
+            currentUserName: splitVM.currentUserDisplayName,
+            selectedPartners: _selectedPartners,
+            payerPartner: _payerPartner,
+            shareForMember: _getComputedShareForMember,
+            mode: _splitMode,
+          );
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+          return Column(
             children: [
-              // ── 1. "With you and:" Bar (Split Feature #1) ───────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface.withValues(
-                    alpha: isDark ? 0.35 : 0.85,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: theme.colorScheme.outline.withValues(
-                      alpha: isDark ? 0.15 : 0.08,
-                    ),
-                  ),
-                ),
-                child: Row(
+              Expanded(
+                child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: theme.colorScheme.onSurface,
+                    // 1. Participants Bar ("With you and:")
+                    _buildParticipantsBar(context, splitVM),
+                    const SizedBox(height: 16),
+
+                    // 2. Hero always-visible ₹ Amount Card
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+                      decoration: BoxDecoration(
+                        color: accentColor.withValues(
+                          alpha: isDark ? 0.10 : 0.05,
                         ),
-                        children: const [
-                          TextSpan(text: 'With '),
-                          TextSpan(
-                            text: 'you',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          TextSpan(text: ' and: '),
-                        ],
+                        borderRadius: AppRadii.xlBorder,
+                        border: Border.all(
+                          color: _amountFocusNode.hasFocus
+                              ? accentColor.withValues(alpha: 0.45)
+                              : accentColor.withValues(alpha: 0.16),
+                          width: _amountFocusNode.hasFocus ? 1.6 : 1,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            ..._selectedPartners.map((partner) {
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8.0),
-                                child: Container(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    4,
-                                    3,
-                                    6,
-                                    3,
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '₹',
+                                style: TextStyle(
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w700,
+                                  color: accentColor.withValues(alpha: 0.85),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              IntrinsicWidth(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 90,
+                                    maxWidth: 260,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? const Color(0xFF1E1E1E)
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: theme.colorScheme.outline
-                                          .withValues(
-                                            alpha: isDark ? 0.2 : 0.15,
-                                          ),
+                                  child: TextField(
+                                    controller: _amountController,
+                                    focusNode: _amountFocusNode,
+                                    textInputAction: TextInputAction.done,
+                                    textAlign: TextAlign.center,
+                                    onSubmitted: (_) => _evaluateAmount(),
+                                    onTapOutside: (_) {
+                                      _evaluateAmount();
+                                      FocusScope.of(context).unfocus();
+                                    },
+                                    onChanged: (_) => setState(() {}),
+                                    style: TextStyle(
+                                      fontSize: 42,
+                                      fontWeight: FontWeight.w800,
+                                      color: accentColor,
+                                      letterSpacing: -0.8,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _buildAvatar(
-                                        context: context,
-                                        name: partner.displayName,
-                                        radius: 10,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        partner.displayName,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
+                                    decoration: InputDecoration(
+                                      hintText: '0',
+                                      hintStyle: TextStyle(
+                                        fontSize: 42,
+                                        fontWeight: FontWeight.w700,
+                                        color: accentColor.withValues(
+                                          alpha: 0.28,
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      InkWell(
-                                        onTap: () {
-                                          AppHaptics.selectionClick(context);
-                                          setState(() {
-                                            _selectedPartners.remove(partner);
-                                            _includedPartnerIds.remove(
-                                              partner.id,
-                                            );
-                                            if (_payerPartner == partner) {
-                                              _payerPartner =
-                                                  _selectedPartners.isNotEmpty
-                                                  ? _selectedPartners.first
-                                                  : null;
-                                            }
-                                          });
-                                        },
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          size: 14,
-                                          color: Colors.grey,
+                                      border: InputBorder.none,
+                                      isDense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                    ),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
                                         ),
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(
+                                        RegExp(r'[0-9+\-*/÷×−().\s]'),
                                       ),
                                     ],
                                   ),
                                 ),
-                              );
-                            }),
-
-                            // Add button
-                            InkWell(
-                              onTap: () => _showAddPartnerSheet(splitVM),
-                              borderRadius: BorderRadius.circular(20),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.12,
-                                  ),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: theme.colorScheme.primary.withValues(
-                                      alpha: 0.35,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.add_rounded,
-                                      size: 15,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Add',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: theme.colorScheme.primary,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            child: _amountFocusNode.hasFocus
+                                ? MathOperationsBar(
+                                    controller: _amountController,
+                                    focusNode: _amountFocusNode,
+                                    onOperationApplied: () {
+                                      if (mounted) setState(() {});
+                                    },
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 3. Interactive Split Sentence + Net Impact Summary
+                    SplitSummaryCard(
+                      payerDisplayName: _payerDisplayName,
+                      splitModeSummary: _splitModeSummary,
+                      calculationSubtext: _splitCalculationSubtext,
+                      netImpactLabel: impact?.label,
+                      netImpactPositive: impact?.positive,
+                      onChoosePayer: _showChoosePayerSheet,
+                      onChooseSplitOptions: _showChooseSplitOptionsSheet,
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 4. Description
+                    _buildSectionLabel('DESCRIPTION'),
+                    TextField(
+                      controller: _descriptionController,
+                      onChanged: (_) => setState(() {}),
+                      maxLength: 200,
+                      maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: 'What was this bill for?',
+                        prefixIcon: Icon(
+                          Icons.notes_rounded,
+                          color: accentColor,
+                        ),
+                        counterText: '',
+                        filled: true,
+                        fillColor: isDark
+                            ? Colors.white.withValues(alpha: 0.05)
+                            : theme.colorScheme.surfaceContainerHighest
+                                  .withValues(alpha: 0.4),
+                        border: OutlineInputBorder(
+                          borderRadius: AppRadii.mdBorder,
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: AppRadii.mdBorder,
+                          borderSide: BorderSide(
+                            color: accentColor.withValues(alpha: 0.5),
+                            width: 1.6,
+                          ),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 5. Category chip picker
+                    _buildSectionLabel('CATEGORY'),
+                    CategoryChipPicker(
+                      categories: categories,
+                      selectedCategory: _category,
+                      onSelected: (cat) => setState(() => _category = cat),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 6. Payment Method
+                    _buildSectionLabel('PAYMENT METHOD'),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(
+                          value: 'upi',
+                          label: Text('UPI'),
+                          icon: Icon(Icons.qr_code_2_rounded, size: 18),
+                        ),
+                        ButtonSegment(
+                          value: 'cash',
+                          label: Text('Cash'),
+                          icon: Icon(Icons.payments_outlined, size: 18),
+                        ),
+                      ],
+                      selected: {_paymentMethod},
+                      onSelectionChanged: (Set<String> newSelection) {
+                        AppHaptics.selectionClick(context);
+                        setState(() => _paymentMethod = newSelection.first);
+                      },
+                      style: SegmentedButton.styleFrom(
+                        selectedBackgroundColor:
+                            (_paymentMethod == 'cash'
+                                    ? semantics.cash
+                                    : semantics.upi)
+                                .withValues(alpha: isDark ? 0.22 : 0.14),
+                        selectedForegroundColor: _paymentMethod == 'cash'
+                            ? semantics.cash
+                            : semantics.upi,
+                        side: BorderSide(color: semantics.cardBorder),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 7. Quick Date & Time row
+                    _buildSectionLabel('DATE & TIME'),
+                    QuickDateTimeRow(
+                      selectedDate: _selectedDate,
+                      selectedTime: _selectedTime,
+                      onDateChanged: _onDateChanged,
+                      onTimeChanged: (t) => setState(() => _selectedTime = t),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
 
-              // ── 2. Add Transaction Style Inputs Card ───────────────────
-              Card(
-                elevation: 0,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  side: BorderSide(
-                    color: theme.colorScheme.outline.withValues(
-                      alpha: isDark ? 0.15 : 0.08,
-                    ),
-                  ),
+              // Sticky Bottom Save Bar
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: theme.scaffoldBackgroundColor,
+                  border: Border(top: BorderSide(color: semantics.cardBorder)),
                 ),
-                color: theme.colorScheme.surface.withValues(
-                  alpha: isDark ? 0.35 : 0.85,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildSectionTitle('Amount'),
-                      TextField(
-                        controller: _amountController,
-                        focusNode: _amountFocusNode,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => _evaluateAmount(),
-                        onTapOutside: (_) {
-                          _evaluateAmount();
-                          FocusScope.of(context).unfocus();
-                        },
-                        onChanged: (_) => setState(() {}),
-                        style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: FilledButton.icon(
+                      onPressed: (_isFormValid && !isSaving) ? _saveEntry : null,
+                      style: FilledButton.styleFrom(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppRadii.lgBorder,
                         ),
-                        decoration:
-                            _inputDecoration(
-                              '0.00',
-                              Icons.account_balance_wallet_rounded,
-                            ).copyWith(
-                              prefixText: '₹ ',
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 20,
+                      ),
+                      icon: isSaving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
                               ),
+                            )
+                          : Icon(
+                              isEditing
+                                  ? Icons.check_rounded
+                                  : Icons.call_split_rounded,
+                              size: 20,
                             ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'[0-9+\-*/÷×−().\s]'),
-                          ),
-                        ],
-                      ),
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeInOut,
-                        child: _amountFocusNode.hasFocus
-                            ? MathOperationsBar(
-                                controller: _amountController,
-                                focusNode: _amountFocusNode,
-                                onOperationApplied: () {
-                                  if (mounted) setState(() {});
-                                },
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      const SizedBox(height: 20),
-
-                      _buildSectionTitle('Description'),
-                      TextField(
-                        controller: _descriptionController,
-                        onChanged: (_) => setState(() {}),
-                        maxLength: 200,
-                        maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                        decoration: _inputDecoration(
-                          'What was this for?',
-                          Icons.description_rounded,
-                        ).copyWith(counterText: ''),
-                        textCapitalization: TextCapitalization.sentences,
-                      ),
-                      const SizedBox(height: 20),
-
-                      _buildSectionTitle('Category'),
-                      AppDropdown<String>(
-                        value: _category,
-                        hint: 'Select Category',
-                        prefixIcon: Icons.category_rounded,
-                        items: categories.map((String category) {
-                          return DropdownMenuItem(
-                            value: category,
-                            child: Text(category),
-                          );
-                        }).toList(),
-                        onChanged: (String? newValue) {
-                          if (newValue != null) {
-                            AppHaptics.selectionClick(context);
-                            setState(() {
-                              _category = newValue;
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 20),
-
-                      _buildSectionTitle('Payment Method'),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
-                            value: 'upi',
-                            label: Text('UPI'),
-                            icon: Icon(Icons.qr_code_2_rounded),
-                          ),
-                          ButtonSegment(
-                            value: 'cash',
-                            label: Text('Cash'),
-                            icon: Icon(Icons.payments_outlined),
-                          ),
-                        ],
-                        selected: {_paymentMethod},
-                        onSelectionChanged: (Set<String> newSelection) {
-                          AppHaptics.selectionClick(context);
-                          setState(() {
-                            _paymentMethod = newSelection.first;
-                          });
-                        },
-                        style: SegmentedButton.styleFrom(
-                          backgroundColor: isDark
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : theme.colorScheme.surfaceContainerHighest
-                                    .withValues(alpha: 0.5),
-                          selectedBackgroundColor:
-                              theme.colorScheme.primaryContainer,
-                          selectedForegroundColor:
-                              theme.colorScheme.onPrimaryContainer,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      _buildSectionTitle('Date & Time'),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => _selectDate(context),
-                              borderRadius: BorderRadius.circular(16),
-                              child: Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.05,
-                                  ),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: Colors.transparent),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.calendar_today_rounded,
-                                      size: 20,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        DateFormatter.formatDate(_selectedDate),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => _selectTime(context),
-                              borderRadius: BorderRadius.circular(16),
-                              child: Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.05,
-                                  ),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: Colors.transparent),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.access_time_rounded,
-                                      size: 20,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        _selectedTime.format(context),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── 3. Split Sentence Selector Card (Split Feature #2) ──────
-              Card(
-                elevation: 0,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  side: BorderSide(
-                    color: theme.colorScheme.outline.withValues(
-                      alpha: isDark ? 0.15 : 0.08,
-                    ),
-                  ),
-                ),
-                color: theme.colorScheme.surface.withValues(
-                  alpha: isDark ? 0.35 : 0.85,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 24,
-                  ),
-                  child: Column(
-                    children: [
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 10,
-                        children: [
-                          Text(
-                            'Paid by',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w500,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          _buildPill(
-                            text: _payerDisplayName,
-                            onTap: _showChoosePayerSheet,
-                          ),
-                          Text(
-                            'and split',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w500,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          _buildPill(
-                            text: _splitModeSummary,
-                            onTap: _showChooseSplitOptionsSheet,
-                          ),
-                          Text(
-                            '.',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: isDark ? 0.15 : 0.08,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.25,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          _splitCalculationSubtext,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // ── 4. Unified Full-Width Save Button ──────────────────────
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: FilledButton(
-                  onPressed: (_isFormValid && !isSaving) ? _saveEntry : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: theme.colorScheme.primary,
-                    foregroundColor: theme.colorScheme.onPrimary,
-                    disabledBackgroundColor: theme.colorScheme.onSurface
-                        .withValues(alpha: 0.12),
-                    disabledForegroundColor: theme.colorScheme.onSurface
-                        .withValues(alpha: 0.38),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (isSaving) ...[
-                        SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              theme.colorScheme.onPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ] else ...[
-                        const Icon(Icons.check_circle_outline, size: 24),
-                        const SizedBox(width: 12),
-                      ],
-                      Text(
+                      label: Text(
                         isSaving
                             ? (isEditing ? 'Updating...' : 'Saving...')
                             : (isEditing
                                   ? 'Update Split Expense'
                                   : 'Save Split Expense'),
                         style: const TextStyle(
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          letterSpacing: 1.1,
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -2922,81 +1276,155 @@ class _AddSplitPageState extends State<AddSplitPage> {
     );
   }
 
-  // ── Helper Widgets ─────────────────────────────────────────────────────────
+  Widget _buildParticipantsBar(BuildContext context, SplitViewModel splitVM) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
-  Widget _buildSectionTitle(String title) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: AppRadii.lgBorder,
+        border: Border.all(color: semantics.cardBorder),
+      ),
+      child: Row(
+        children: [
+          RichText(
+            text: TextSpan(
+              style: TextStyle(
+                fontSize: 14,
+                color: theme.colorScheme.onSurface,
+              ),
+              children: const [
+                TextSpan(text: 'With '),
+                TextSpan(
+                  text: 'you',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                TextSpan(text: ' & '),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  ..._selectedPartners.map((partner) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(4, 3, 6, 3),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : theme.colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: 0.5),
+                          borderRadius: AppRadii.pillBorder,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildAvatar(
+                              context: context,
+                              name: partner.displayName,
+                              radius: 10,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              partner.displayName,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            InkWell(
+                              onTap: () {
+                                AppHaptics.selectionClick(context);
+                                setState(() {
+                                  _selectedPartners.remove(partner);
+                                  _includedPartnerIds.remove(partner.id);
+                                  if (_payerPartner == partner) {
+                                    _payerPartner = _selectedPartners.isNotEmpty
+                                        ? _selectedPartners.first
+                                        : null;
+                                  }
+                                });
+                              },
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 14,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  InkWell(
+                    onTap: () => _showAddPartnerSheet(splitVM),
+                    borderRadius: AppRadii.pillBorder,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.12,
+                        ),
+                        borderRadius: AppRadii.pillBorder,
+                        border: Border.all(
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.3,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            size: 15,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            _selectedPartners.isEmpty ? 'Add friend' : 'Add',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionLabel(String title) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         title,
         style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.8),
-          letterSpacing: 1.2,
-        ),
-      ),
-    );
-  }
-
-  InputDecoration _inputDecoration(String label, IconData icon) {
-    return InputDecoration(
-      hintText: label,
-      prefixIcon: Icon(
-        icon,
-        size: 22,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      filled: true,
-      fillColor: Theme.of(context).colorScheme.onSurface
-          .withValues(alpha: 0.05),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
-          width: 2,
-        ),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-    );
-  }
-
-  Widget _buildPill({required String text, required VoidCallback onTap}) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primary.withValues(
-            alpha: isDark ? 0.2 : 0.1,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: theme.colorScheme.primary.withValues(
-              alpha: isDark ? 0.6 : 0.45,
-            ),
-            width: 1.5,
-          ),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: theme.colorScheme.primary,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.9,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
     );
