@@ -153,33 +153,47 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   }
 }
 
-/// Adaptive hero gradient harmonizing with the active primary color.
-LinearGradient appHeroGradient(BuildContext context) {
+/// Subtle tonal wash gradient harmonizing with the app's flat M3 surfaces.
+LinearGradient appHeroGradient(BuildContext context, {Color? accentColor}) {
   final theme = Theme.of(context);
   final isDark = theme.brightness == Brightness.dark;
-  final primary = theme.colorScheme.primary;
-  if (isDark) {
-    return LinearGradient(
-      colors: [
-        Color.alphaBlend(
-          primary.withValues(alpha: 0.28),
-          const Color(0xFF141522),
-        ),
-        Color.alphaBlend(
-          primary.withValues(alpha: 0.10),
-          const Color(0xFF0A0A10),
-        ),
-      ],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    );
-  }
+  final accent = accentColor ?? theme.colorScheme.primary;
+  final baseSurface = isDark
+      ? const Color(0xFF0A0A0A)
+      : theme.colorScheme.surface;
+
   return LinearGradient(
     colors: [
-      primary,
-      Color.alphaBlend(Colors.black.withValues(alpha: 0.12), primary),
+      Color.alphaBlend(
+        accent.withValues(alpha: isDark ? 0.10 : 0.07),
+        baseSurface,
+      ),
+      Color.alphaBlend(
+        accent.withValues(alpha: isDark ? 0.025 : 0.015),
+        baseSurface,
+      ),
     ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
+  );
+}
+
+/// Flat M3 tonal card decoration used for primary summary hero cards.
+BoxDecoration appHeroSurfaceDecoration(
+  BuildContext context, {
+  Color? accentColor,
+  BorderRadius? borderRadius,
+}) {
+  final theme = Theme.of(context);
+  final isDark = theme.brightness == Brightness.dark;
+  final accent = accentColor ?? theme.colorScheme.primary;
+
+  return BoxDecoration(
+    gradient: appHeroGradient(context, accentColor: accent),
+    borderRadius: borderRadius ?? AppRadii.xlBorder,
+    border: Border.all(
+      color: accent.withValues(alpha: isDark ? 0.22 : 0.16),
+      width: 1,
+    ),
   );
 }

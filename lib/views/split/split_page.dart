@@ -342,17 +342,23 @@ class _SplitPageState extends State<SplitPage> {
   }
 
   Widget _buildSummaryCard(BuildContext context, SplitViewModel splitVM) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     final net = splitVM.netBalance;
     final totalOwed = splitVM.totalOwedToUser;
     final totalOwes = splitVM.totalUserOwes;
     final isOwed = net > 0;
     final isSettledUp = net.abs() < 0.005;
     final totalVolume = totalOwed + totalOwes;
-    final owedRatio = totalVolume > 0
-        ? (totalOwed / totalVolume).clamp(0.0, 1.0)
-        : 0.5;
+    final accentColor = isSettledUp
+        ? theme.colorScheme.primary
+        : isOwed
+        ? semantics.income
+        : semantics.expense;
 
     return SummaryHeroCard(
+      padding: const EdgeInsets.all(18),
+      accentColor: accentColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -362,53 +368,25 @@ class _SplitPageState extends State<SplitPage> {
               Text(
                 'Overall Balance',
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.82),
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
-                  borderRadius: AppRadii.pillBorder,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isSettledUp
-                          ? Icons.check_circle_outline_rounded
-                          : (isOwed
-                                ? Icons.arrow_downward_rounded
-                                : Icons.arrow_upward_rounded),
-                      color: isSettledUp
-                          ? Colors.white.withValues(alpha: 0.85)
-                          : (isOwed
-                                ? Colors.greenAccent
-                                : const Color(0xFFFF8A80)),
-                      size: 14,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      isSettledUp
-                          ? 'Settled'
-                          : (isOwed ? 'You are owed' : 'You owe'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+              HeroStatusPill(
+                label: isSettledUp
+                    ? 'Settled'
+                    : (isOwed ? 'You are owed' : 'You owe'),
+                icon: isSettledUp
+                    ? Icons.check_circle_outline_rounded
+                    : (isOwed
+                          ? Icons.arrow_downward_rounded
+                          : Icons.arrow_upward_rounded),
+                color: accentColor,
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           TweenAnimationBuilder<double>(
             tween: Tween<double>(begin: 0, end: net.abs()),
             duration: const Duration(milliseconds: 500),
@@ -418,12 +396,14 @@ class _SplitPageState extends State<SplitPage> {
               final prefix = isSettledUp ? '' : (isOwed ? '+' : '-');
               return Text(
                 '$prefix$formatted',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: -0.5,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontWeight: FontWeight.w800,
+                  color: isSettledUp
+                      ? theme.colorScheme.onSurface
+                      : accentColor,
+                  letterSpacing: -0.8,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               );
             },
@@ -432,61 +412,44 @@ class _SplitPageState extends State<SplitPage> {
           Text(
             isSettledUp
                 ? 'All shared expenses are settled up'
-                : 'Tap either card below to filter friends',
+                : 'Tap either tile below to filter friends',
             style: TextStyle(
               fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.72),
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           if (totalVolume > 0) ...[
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                height: 6,
-                width: double.infinity,
-                color: Colors.white.withValues(alpha: 0.14),
-                child: Row(
-                  children: [
-                    if (totalOwed > 0)
-                      Expanded(
-                        flex: (owedRatio * 100).round().clamp(1, 99),
-                        child: Container(color: Colors.greenAccent),
-                      ),
-                    if (totalOwes > 0)
-                      Expanded(
-                        flex: ((1.0 - owedRatio) * 100).round().clamp(1, 99),
-                        child: Container(color: const Color(0xFFFF8A80)),
-                      ),
-                  ],
-                ),
-              ),
+            const SizedBox(height: 12),
+            HeroRatioBar(
+              leftValue: totalOwed,
+              rightValue: totalOwes,
+              height: 5,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
           ] else ...[
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
           ],
 
-          // Interactive breakdown sub-cards
+          // Interactive breakdown filter tiles (shared geometry with Home card)
           Row(
             children: [
               Expanded(
-                child: _BreakdownFilterCard(
+                child: HeroMetricTile(
                   label: 'You are owed',
                   amount: totalOwed,
                   icon: Icons.arrow_downward_rounded,
-                  accent: Colors.greenAccent,
+                  accentColor: semantics.income,
                   isSelected: _balanceFilter == _BalanceFilter.owedToYou,
                   onTap: () => _toggleBalanceFilter(_BalanceFilter.owedToYou),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _BreakdownFilterCard(
+                child: HeroMetricTile(
                   label: 'You owe',
                   amount: totalOwes,
                   icon: Icons.arrow_upward_rounded,
-                  accent: const Color(0xFFFF8A80),
+                  accentColor: semantics.expense,
                   isSelected: _balanceFilter == _BalanceFilter.youOwe,
                   onTap: () => _toggleBalanceFilter(_BalanceFilter.youOwe),
                 ),
@@ -732,89 +695,6 @@ class _SplitPageState extends State<SplitPage> {
           ],
         );
       },
-    );
-  }
-}
-
-class _BreakdownFilterCard extends StatelessWidget {
-  final String label;
-  final double amount;
-  final IconData icon;
-  final Color accent;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _BreakdownFilterCard({
-    required this.label,
-    required this.amount,
-    required this.icon,
-    required this.accent,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white.withValues(alpha: isSelected ? 0.22 : 0.10),
-      borderRadius: AppRadii.mdBorder,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadii.mdBorder,
-        child: Container(
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.mdBorder,
-            border: Border.all(
-              color: isSelected
-                  ? Colors.white.withValues(alpha: 0.75)
-                  : Colors.white.withValues(alpha: 0.10),
-              width: isSelected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.22),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 14, color: accent),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Colors.white.withValues(alpha: 0.75),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      CurrencyFormatter.format(amount, trimZeroDecimals: true),
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

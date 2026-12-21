@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/app_tokens.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../widgets/summary_hero_card.dart';
 
-/// Compact cashflow summary hero card displayed at the top of the Transactions tab.
+/// Compact flat M3 tonal cashflow summary card displayed at the top of Transactions.
 class HomeSummaryCard extends StatelessWidget {
   final double income;
   final double expense;
@@ -26,53 +27,58 @@ class HomeSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     final net = income - expense;
+    final hasVolume = income > 0 || expense > 0;
+    final isSurplus = net > 0.005;
+    final isDeficit = net < -0.005;
+    final accentColor = isSurplus
+        ? semantics.income
+        : isDeficit
+        ? semantics.expense
+        : theme.colorScheme.primary;
+
     final splitNet = pendingSplitOwedToUser - pendingSplitUserOwes;
     final hasPendingSplits =
         pendingSplitOwedToUser > 0.01 || pendingSplitUserOwes > 0.01;
+    final splitColor = splitNet >= 0 ? semantics.income : semantics.warning;
 
     return SummaryHeroCard(
       padding: const EdgeInsets.all(18),
+      accentColor: theme.colorScheme.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Header row: period label + entry count pill
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    periodLabel,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(100),
-                ),
+              Expanded(
                 child: Text(
-                  '$transactionCount ${transactionCount == 1 ? 'entry' : 'entries'}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
+                  periodLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              HeroStatusPill(
+                label:
+                    '$transactionCount ${transactionCount == 1 ? 'entry' : 'entries'}',
+                color: hasVolume ? accentColor : theme.colorScheme.primary,
+              ),
             ],
           ),
           const SizedBox(height: 6),
+
+          // Rolling net cashflow figure
           TweenAnimationBuilder<double>(
             tween: Tween<double>(begin: 0, end: net),
             duration: const Duration(milliseconds: 450),
@@ -80,57 +86,82 @@ class HomeSummaryCard extends StatelessWidget {
             builder: (context, value, _) {
               return Text(
                 CurrencyFormatter.format(value, showSign: value > 0),
-                style: const TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: -0.5,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w800,
+                  color: hasVolume
+                      ? (isSurplus
+                            ? semantics.income
+                            : isDeficit
+                            ? semantics.expense
+                            : theme.colorScheme.onSurface)
+                      : theme.colorScheme.onSurface,
+                  letterSpacing: -0.8,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               );
             },
           ),
+
+          if (hasVolume) ...[
+            const SizedBox(height: 12),
+            HeroRatioBar(
+              leftValue: income,
+              rightValue: expense,
+              height: 5,
+            ),
+          ],
           const SizedBox(height: 14),
+
+          // Income & Spent metric tiles (shared geometry with Split card)
           Row(
             children: [
               Expanded(
-                child: _MiniMetric(
+                child: HeroMetricTile(
                   label: 'Income',
                   amount: income,
                   icon: Icons.arrow_downward_rounded,
-                  iconColor: Colors.greenAccent,
+                  accentColor: semantics.income,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _MiniMetric(
+                child: HeroMetricTile(
                   label: 'Spent',
                   amount: expense,
                   icon: Icons.arrow_upward_rounded,
-                  iconColor: const Color(0xFFFF8A80),
+                  accentColor: semantics.expense,
                 ),
               ),
             ],
           ),
+
           if (hasPendingSplits && onOpenSplitTab != null) ...[
             const SizedBox(height: 12),
             Material(
-              color: Colors.white.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
+              color: splitColor.withValues(alpha: isDark ? 0.14 : 0.08),
+              borderRadius: AppRadii.smBorder,
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onOpenSplitTab,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
+                borderRadius: AppRadii.smBorder,
+                child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 8,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadii.smBorder,
+                    border: Border.all(
+                      color: splitColor.withValues(alpha: isDark ? 0.24 : 0.18),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.call_split_rounded,
-                        size: 14,
-                        color: Colors.white,
+                        size: 15,
+                        color: splitColor,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -139,9 +170,9 @@ class HomeSummaryCard extends StatelessWidget {
                               ? 'Splits: friends owe you ${CurrencyFormatter.format(splitNet.abs(), trimZeroDecimals: true)}'
                               : 'Splits: you owe ${CurrencyFormatter.format(splitNet.abs(), trimZeroDecimals: true)}',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
+                            color: theme.colorScheme.onSurface,
                             fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -149,8 +180,8 @@ class HomeSummaryCard extends StatelessWidget {
                       ),
                       Icon(
                         Icons.chevron_right_rounded,
-                        size: 16,
-                        color: Colors.white.withValues(alpha: 0.8),
+                        size: 17,
+                        color: splitColor,
                       ),
                     ],
                   ),
@@ -158,71 +189,6 @@ class HomeSummaryCard extends StatelessWidget {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniMetric extends StatelessWidget {
-  final String label;
-  final double amount;
-  final IconData icon;
-  final Color iconColor;
-
-  const _MiniMetric({
-    required this.label,
-    required this.amount,
-    required this.icon,
-    required this.iconColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 13, color: iconColor),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: Colors.white.withValues(alpha: 0.72),
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  CurrencyFormatter.format(amount, trimZeroDecimals: true),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

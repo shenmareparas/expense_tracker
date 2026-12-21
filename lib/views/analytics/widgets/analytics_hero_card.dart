@@ -6,7 +6,7 @@ import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../widgets/summary_hero_card.dart';
 
-/// Expressive hero card for Analytics with customizable tab order and rolling totals.
+/// Flat M3 tonal hero card for Analytics matching the period selector and app cards.
 class AnalyticsHeroCard extends StatelessWidget {
   final String selectedCardView;
   final List<String> tabOrder;
@@ -36,8 +36,18 @@ class AnalyticsHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isPositive = balance >= 0;
+
+    final accentColor = switch (selectedCardView) {
+      'income' => semantics.income,
+      'expense' => semantics.expense,
+      _ =>
+        balance.abs() < 0.005
+            ? theme.colorScheme.primary
+            : (isPositive ? semantics.income : semantics.expense),
+    };
 
     final targetAmount = switch (selectedCardView) {
       'income' => income,
@@ -47,13 +57,19 @@ class AnalyticsHeroCard extends StatelessWidget {
 
     return RepaintBoundary(
       child: SummaryHeroCard(
+        padding: const EdgeInsets.all(18),
+        accentColor: accentColor,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Customizable tab bar
+            // Unified segmented tab bar matching AnalyticsPage period selector
             Container(
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : theme.colorScheme.surfaceContainerHighest.withValues(
+                        alpha: 0.55,
+                      ),
                 borderRadius: AppRadii.mdBorder,
               ),
               padding: const EdgeInsets.all(3),
@@ -68,16 +84,23 @@ class AnalyticsHeroCard extends StatelessWidget {
                       },
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         decoration: BoxDecoration(
-                          color: isSelected ? Colors.white : Colors.transparent,
+                          color: isSelected
+                              ? (isDark
+                                    ? const Color(0xFF1A1A20)
+                                    : theme.colorScheme.surface)
+                              : Colors.transparent,
                           borderRadius: AppRadii.smBorder,
                           boxShadow: isSelected
                               ? [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.1),
+                                    color: Colors.black.withValues(
+                                      alpha: isDark ? 0.25 : 0.06,
+                                    ),
                                     blurRadius: 4,
-                                    offset: const Offset(0, 2),
+                                    offset: const Offset(0, 1),
                                   ),
                                 ]
                               : null,
@@ -87,14 +110,12 @@ class AnalyticsHeroCard extends StatelessWidget {
                           _tabLabels[tabKey] ?? tabKey,
                           style: TextStyle(
                             color: isSelected
-                                ? (isDark
-                                      ? const Color(0xFF131524)
-                                      : theme.colorScheme.primary)
-                                : Colors.white.withValues(alpha: 0.72),
+                                ? accentColor
+                                : theme.colorScheme.onSurfaceVariant,
                             fontWeight: isSelected
-                                ? FontWeight.bold
+                                ? FontWeight.w700
                                 : FontWeight.w500,
-                            fontSize: 12,
+                            fontSize: 12.5,
                           ),
                         ),
                       ),
@@ -103,16 +124,16 @@ class AnalyticsHeroCard extends StatelessWidget {
                 }).toList(),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
 
             // Header row
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 160),
-              child: _buildHeader(isPositive),
+              child: _buildHeader(theme, accentColor, isPositive),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
 
-            // Rolling figure with Indian grouping
+            // Rolling figure with semantic accent color & Indian grouping
             TweenAnimationBuilder<double>(
               tween: Tween<double>(begin: 0, end: targetAmount),
               duration: const Duration(milliseconds: 480),
@@ -120,22 +141,26 @@ class AnalyticsHeroCard extends StatelessWidget {
               builder: (context, value, _) {
                 return Text(
                   CurrencyFormatter.format(value),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 34,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    letterSpacing: -0.5,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    fontWeight: FontWeight.w800,
+                    color: selectedCardView == 'net' && balance.abs() < 0.005
+                        ? theme.colorScheme.onSurface
+                        : accentColor,
+                    letterSpacing: -0.8,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 );
               },
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
+            Divider(height: 1, color: semantics.cardBorder),
+            const SizedBox(height: 12),
 
             // Footer with fixed pluralization
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 160),
-              child: _buildFooter(),
+              child: _buildFooter(theme, accentColor),
             ),
           ],
         ),
@@ -143,25 +168,20 @@ class AnalyticsHeroCard extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader(bool isPositive) {
-    final (title, badgeLabel, icon, iconColor) = switch (selectedCardView) {
-      'income' => (
-        'Total Earnings',
-        'Income',
-        Icons.arrow_downward_rounded,
-        Colors.greenAccent,
-      ),
-      'expense' => (
-        'Total Spending',
-        'Expense',
-        Icons.arrow_upward_rounded,
-        const Color(0xFFFF8A80),
-      ),
+  Widget _buildHeader(ThemeData theme, Color accentColor, bool isPositive) {
+    final (title, badgeLabel, icon) = switch (selectedCardView) {
+      'income' => ('Total Earnings', 'Income', Icons.arrow_downward_rounded),
+      'expense' => ('Total Spending', 'Expense', Icons.arrow_upward_rounded),
       _ => (
         'Net Balance',
-        isPositive ? 'Surplus' : 'Deficit',
-        isPositive ? Icons.trending_up_rounded : Icons.trending_down_rounded,
-        Colors.white,
+        balance.abs() < 0.005
+            ? 'Balanced'
+            : (isPositive ? 'Surplus' : 'Deficit'),
+        balance.abs() < 0.005
+            ? Icons.horizontal_rule_rounded
+            : (isPositive
+                  ? Icons.trending_up_rounded
+                  : Icons.trending_down_rounded),
       ),
     };
 
@@ -172,100 +192,58 @@ class AnalyticsHeroCard extends StatelessWidget {
         Text(
           title,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.82),
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
+            color: theme.colorScheme.onSurfaceVariant,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
           ),
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.15),
-            borderRadius: AppRadii.pillBorder,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: iconColor, size: 14),
-              const SizedBox(width: 4),
-              Text(
-                badgeLabel,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
+        HeroStatusPill(label: badgeLabel, icon: icon, color: accentColor),
       ],
     );
   }
 
-  Widget _buildFooter() {
-    if (selectedCardView == 'income') {
-      final count = transactions.where((t) => t.type == 'income').length;
-      final noun = count == 1 ? 'entry' : 'entries';
-      return Row(
-        key: const ValueKey('footer_income'),
-        children: [
-          Icon(
-            Icons.check_circle_outline_rounded,
-            color: Colors.white.withValues(alpha: 0.72),
-            size: 16,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Received across $count $noun',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.82),
-              fontSize: 13,
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (selectedCardView == 'expense') {
-      final count = transactions.where((t) => t.type == 'expense').length;
-      final noun = count == 1 ? 'transaction' : 'transactions';
-      return Row(
-        key: const ValueKey('footer_expense'),
-        children: [
-          Icon(
-            Icons.shopping_bag_outlined,
-            color: Colors.white.withValues(alpha: 0.72),
-            size: 16,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Spent across $count $noun',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.82),
-              fontSize: 13,
-            ),
-          ),
-        ],
-      );
-    }
-
-    final count = transactions.length;
-    final noun = count == 1 ? 'transaction' : 'transactions';
-    return Row(
-      key: const ValueKey('footer_net'),
-      children: [
-        Icon(
+  Widget _buildFooter(ThemeData theme, Color accentColor) {
+    final (icon, text, keyName) = switch (selectedCardView) {
+      'income' => () {
+        final count = transactions.where((t) => t.type == 'income').length;
+        final noun = count == 1 ? 'entry' : 'entries';
+        return (
+          Icons.check_circle_outline_rounded,
+          'Received across $count $noun',
+          'footer_income',
+        );
+      }(),
+      'expense' => () {
+        final count = transactions.where((t) => t.type == 'expense').length;
+        final noun = count == 1 ? 'transaction' : 'transactions';
+        return (
+          Icons.shopping_bag_outlined,
+          'Spent across $count $noun',
+          'footer_expense',
+        );
+      }(),
+      _ => () {
+        final count = transactions.length;
+        final noun = count == 1 ? 'transaction' : 'transactions';
+        return (
           Icons.swap_horiz_rounded,
-          color: Colors.white.withValues(alpha: 0.72),
-          size: 16,
-        ),
+          'Recorded across $count $noun',
+          'footer_net',
+        );
+      }(),
+    };
+
+    return Row(
+      key: ValueKey(keyName),
+      children: [
+        Icon(icon, color: accentColor, size: 16),
         const SizedBox(width: 8),
         Text(
-          'Recorded across $count $noun',
+          text,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.82),
-            fontSize: 13,
+            color: theme.colorScheme.onSurfaceVariant,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],
