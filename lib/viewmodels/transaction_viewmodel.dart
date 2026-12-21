@@ -167,8 +167,9 @@ class TransactionViewModel extends ChangeNotifier {
     return input.where((t) {
       final matchesDescription =
           t.description?.toLowerCase().contains(query) ?? false;
+      final matchesCategory = t.category.toLowerCase().contains(query);
       final matchesAmount = t.amount.toString().contains(query);
-      return matchesDescription || matchesAmount;
+      return matchesDescription || matchesCategory || matchesAmount;
     }).toList();
   }
 

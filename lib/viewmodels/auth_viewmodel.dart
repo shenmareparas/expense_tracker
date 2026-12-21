@@ -21,6 +21,18 @@ class AuthViewModel extends ChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
+  /// Display name of the currently signed-in user.
+  String get currentUserName {
+    final user = _authService.currentUser;
+    final name = user?.userMetadata?['name'] as String?;
+    if (name != null && name.trim().isNotEmpty) return name.trim();
+    final email = user?.email ?? '';
+    return email.isNotEmpty ? email.split('@').first : 'User';
+  }
+
+  /// Email of the currently signed-in user, or empty string if unavailable.
+  String get currentUserEmail => _authService.currentUser?.email ?? '';
+
   AuthViewModel() {
     _initAuthListener();
   }

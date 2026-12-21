@@ -10,8 +10,8 @@ class ThemeViewModel extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   bool _useDynamicColor = false;
   bool _hapticEnabled = true;
-  String _defaultAnalyticsTab = 'net';
-  List<String> _analyticsTabOrder = ['net', 'expense', 'income'];
+  String _defaultAnalyticsTab = 'expense';
+  List<String> _analyticsTabOrder = ['expense', 'income', 'net'];
   SharedPreferences? _prefs;
 
   ThemeMode get themeMode => _themeMode;

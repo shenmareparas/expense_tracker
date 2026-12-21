@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 
+import '../theme/app_tokens.dart';
 import '../viewmodels/theme_viewmodel.dart';
 import '../viewmodels/auth_viewmodel.dart';
 import '../viewmodels/transaction_viewmodel.dart';
@@ -58,6 +59,7 @@ class MyApp extends StatelessWidget {
                   colorScheme: lightColorScheme,
                 ),
                 useMaterial3: true,
+                extensions: const [AppSemanticColors.light],
                 appBarTheme: const AppBarTheme(
                   centerTitle: true,
                   elevation: 0,
@@ -67,6 +69,37 @@ class MyApp extends StatelessWidget {
                     statusBarColor: Colors.transparent,
                     statusBarIconBrightness: Brightness.dark,
                     statusBarBrightness: Brightness.light,
+                  ),
+                ),
+                cardTheme: CardThemeData(
+                  color: lightColorScheme.surface,
+                  elevation: 0,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.lgBorder,
+                    side: BorderSide(
+                      color: lightColorScheme.outline.withValues(alpha: 0.1),
+                    ),
+                  ),
+                ),
+                bottomSheetTheme: BottomSheetThemeData(
+                  backgroundColor: lightColorScheme.surface,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(AppRadii.hero),
+                    ),
+                  ),
+                ),
+                dialogTheme: DialogThemeData(
+                  backgroundColor: lightColorScheme.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.heroBorder,
+                  ),
+                ),
+                snackBarTheme: SnackBarThemeData(
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.mdBorder,
                   ),
                 ),
               );
@@ -79,6 +112,7 @@ class MyApp extends StatelessWidget {
                 typography: Typography.material2025(
                   colorScheme: darkColorScheme,
                 ),
+                extensions: const [AppSemanticColors.dark],
                 appBarTheme: const AppBarTheme(
                   centerTitle: true,
                   elevation: 0,
@@ -94,11 +128,35 @@ class MyApp extends StatelessWidget {
                 cardTheme: CardThemeData(
                   color: const Color(0xFF0A0A0A),
                   elevation: 0,
+                  clipBehavior: Clip.antiAlias,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: AppRadii.lgBorder,
                     side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.05),
+                      color: Colors.white.withValues(alpha: 0.06),
                     ),
+                  ),
+                ),
+                bottomSheetTheme: const BottomSheetThemeData(
+                  backgroundColor: Color(0xFF0A0A0A),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(AppRadii.hero),
+                    ),
+                  ),
+                ),
+                dialogTheme: DialogThemeData(
+                  backgroundColor: const Color(0xFF121216),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.heroBorder,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                ),
+                snackBarTheme: SnackBarThemeData(
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.mdBorder,
                   ),
                 ),
                 useMaterial3: true,
