@@ -143,5 +143,54 @@ void main() {
       await tester.pump();
       expect(tapped, isTrue);
     });
+
+    testWidgets(
+      'HomeSummaryCard toggles between expanded and minimized states',
+      (tester) async {
+        bool minimized = false;
+        await tester.pumpWidget(
+          _wrap(
+            StatefulBuilder(
+              builder: (context, setState) => HomeSummaryCard(
+                income: 1200,
+                expense: 450,
+                transactionCount: 2,
+                periodLabel: 'Cashflow · This Month',
+                pendingSplitOwedToUser: 200,
+                isMinimized: minimized,
+                onToggleMinimized: () => setState(() => minimized = !minimized),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Minimize cashflow'), findsOneWidget);
+        await tester.tap(find.byTooltip('Minimize cashflow'));
+        await tester.pumpAndSettle();
+
+        expect(minimized, isTrue);
+        expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
+        await tester.pumpAndSettle();
+        expect(minimized, isFalse);
+      },
+    );
+
+    test('ThemeViewModel persists cashflow_card_minimized preference', () async {
+      SharedPreferences.setMockInitialValues({
+        'cashflow_card_minimized': true,
+      });
+      final vm = ThemeViewModel();
+      await Future<void>.delayed(Duration.zero);
+      expect(vm.isCashflowCardMinimized, isTrue);
+
+      await vm.setCashflowCardMinimized(false);
+      expect(vm.isCashflowCardMinimized, isFalse);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('cashflow_card_minimized'), isFalse);
+    });
   });
 }

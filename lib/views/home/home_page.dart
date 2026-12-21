@@ -11,12 +11,11 @@ import '../../views/split/add_split_page.dart';
 import '../../views/split/split_page.dart';
 import '../../views/transaction/add_transaction_page.dart';
 import 'widgets/active_filter_chips.dart';
-import 'widgets/export_pdf_bottom_sheet.dart';
 import 'widgets/filter_bottom_sheet.dart';
 import 'widgets/transaction_list.dart';
 
 /// Main home shell with persistent tab state (`IndexedStack`), bottom navigation,
-/// inline search, quick PDF export, and context-aware FAB.
+/// inline search, and context-aware FAB.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -208,14 +207,6 @@ class _HomePageState extends State<HomePage> {
               },
             )
           else if (_selectedIndex == 0) ...[
-            IconButton(
-              icon: const Icon(Icons.picture_as_pdf_outlined),
-              tooltip: 'Export PDF statement',
-              onPressed: () {
-                AppHaptics.selectionClick(context);
-                showExportPdfBottomSheet(context);
-              },
-            ),
             Consumer<TransactionViewModel>(
               builder: (context, viewModel, child) {
                 final hasFilters = ActiveFilterChipsBar.hasActiveFilters(

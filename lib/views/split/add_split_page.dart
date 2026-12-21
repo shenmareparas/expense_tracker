@@ -400,9 +400,13 @@ class _AddSplitPageState extends State<AddSplitPage> {
       ..._selectedPartners.map((p) => p.id),
     ];
 
+    final exactEmpty = _exactAmounts.isEmpty;
+    final pctEmpty = _percentages.isEmpty;
     for (final id in allMemberIds) {
-      if (_exactAmounts.isEmpty) {
+      if (exactEmpty) {
         _exactAmounts[id] = defaultEqualAmount;
+      } else {
+        _exactAmounts.putIfAbsent(id, () => 0.0);
       }
       final amt = _exactAmounts[id] ?? 0.0;
       _exactAmountControllers.putIfAbsent(
@@ -412,8 +416,10 @@ class _AddSplitPageState extends State<AddSplitPage> {
         ),
       );
 
-      if (_percentages.isEmpty) {
+      if (pctEmpty) {
         _percentages[id] = defaultEqualPct;
+      } else {
+        _percentages.putIfAbsent(id, () => 0.0);
       }
       final pct = _percentages[id] ?? 0.0;
       _percentageControllers.putIfAbsent(

@@ -98,7 +98,22 @@ class _SplitPageState extends State<SplitPage> {
             .toList();
         final activePartners = visiblePartners
             .where((p) => splitVM.getPartnerBalance(p.id).net.abs() > 0.005)
-            .toList();
+            .toList()
+          ..sort((a, b) {
+            final balA = splitVM.getPartnerBalance(a.id);
+            final balB = splitVM.getPartnerBalance(b.id);
+            final netCmp = balB.net.compareTo(balA.net);
+            if (netCmp != 0) return netCmp;
+            final dateA = balA.latestExpenseDate;
+            final dateB = balB.latestExpenseDate;
+            if (dateA != null && dateB != null) {
+              final dateCmp = dateB.compareTo(dateA);
+              if (dateCmp != 0) return dateCmp;
+            }
+            return a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            );
+          });
         final settledPartners = visiblePartners
             .where((p) => splitVM.getPartnerBalance(p.id).net.abs() <= 0.005)
             .toList();

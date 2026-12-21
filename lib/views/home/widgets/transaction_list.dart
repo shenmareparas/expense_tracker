@@ -8,6 +8,7 @@ import '../../../theme/app_tokens.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../viewmodels/split_viewmodel.dart';
+import '../../../viewmodels/theme_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
 import '../../../views/split/add_split_page.dart';
 import '../../../views/transaction/add_transaction_page.dart';
@@ -365,6 +366,15 @@ class _TransactionListViewState extends State<TransactionListView> {
         final hasFilters =
             ActiveFilterChipsBar.hasActiveFilters(viewModel) ||
             viewModel.searchQuery.isNotEmpty;
+        final isCashflowMinimized = context.select<ThemeViewModel, bool>(
+          (vm) => vm.isCashflowCardMinimized,
+        );
+        void toggleCashflowMinimized() {
+          AppHaptics.selectionClick(context);
+          context.read<ThemeViewModel>().setCashflowCardMinimized(
+            !isCashflowMinimized,
+          );
+        }
 
         return Column(
           children: [
@@ -390,6 +400,8 @@ class _TransactionListViewState extends State<TransactionListView> {
                                 splitViewModel.totalOwedToUser,
                             pendingSplitUserOwes: splitViewModel.totalUserOwes,
                             onOpenSplitTab: widget.onOpenSplitTab,
+                            isMinimized: isCashflowMinimized,
+                            onToggleMinimized: toggleCashflowMinimized,
                           ),
                           const SizedBox(height: 24),
                           EmptyStateView(
@@ -440,6 +452,8 @@ class _TransactionListViewState extends State<TransactionListView> {
                                 pendingSplitUserOwes:
                                     splitViewModel.totalUserOwes,
                                 onOpenSplitTab: widget.onOpenSplitTab,
+                                isMinimized: isCashflowMinimized,
+                                onToggleMinimized: toggleCashflowMinimized,
                               ),
                             );
                           }
