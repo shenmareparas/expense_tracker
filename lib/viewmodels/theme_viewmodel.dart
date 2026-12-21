@@ -12,7 +12,6 @@ class ThemeViewModel extends ChangeNotifier {
   bool _hapticEnabled = true;
   String _defaultAnalyticsTab = 'expense';
   List<String> _analyticsTabOrder = ['expense', 'income', 'net'];
-  bool _isCashflowCardMinimized = false;
   SharedPreferences? _prefs;
 
   ThemeMode get themeMode => _themeMode;
@@ -20,7 +19,6 @@ class ThemeViewModel extends ChangeNotifier {
   bool get hapticEnabled => _hapticEnabled;
   String get defaultAnalyticsTab => _defaultAnalyticsTab;
   List<String> get analyticsTabOrder => _analyticsTabOrder;
-  bool get isCashflowCardMinimized => _isCashflowCardMinimized;
 
   ThemeViewModel() {
     _loadSettings();
@@ -36,8 +34,6 @@ class ThemeViewModel extends ChangeNotifier {
     _analyticsTabOrder =
         _prefs!.getStringList('analytics_tab_order') ??
         ['expense', 'income', 'net'];
-    _isCashflowCardMinimized =
-        _prefs!.getBool('cashflow_card_minimized') ?? false;
 
     _themeMode = ThemeMode.values.firstWhere(
       (e) => e.name == themeString,
@@ -84,14 +80,5 @@ class ThemeViewModel extends ChangeNotifier {
 
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setStringList('analytics_tab_order', order);
-  }
-
-  Future<void> setCashflowCardMinimized(bool minimized) async {
-    if (_isCashflowCardMinimized == minimized) return;
-    _isCashflowCardMinimized = minimized;
-    notifyListeners();
-
-    _prefs ??= await SharedPreferences.getInstance();
-    await _prefs!.setBool('cashflow_card_minimized', minimized);
   }
 }

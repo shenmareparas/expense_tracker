@@ -8,14 +8,12 @@ import '../../../theme/app_tokens.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../viewmodels/split_viewmodel.dart';
-import '../../../viewmodels/theme_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
 import '../../../views/split/add_split_page.dart';
 import '../../../views/transaction/add_transaction_page.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_view.dart';
 import 'active_filter_chips.dart';
-import 'home_summary_card.dart';
 import 'transaction_tile.dart';
 
 sealed class _FeedEntry {
@@ -64,7 +62,6 @@ class _TransactionListViewState extends State<TransactionListView> {
 
   static final DateFormat _headerDateFormat = DateFormat('EEE, d MMM');
   static final DateFormat _headerDateYearFormat = DateFormat('d MMM yyyy');
-  static final DateFormat _periodMonthFormat = DateFormat('d MMM');
 
   List<TransactionModel>? _cachedPersonalTxs;
   List<SplitExpenseModel>? _cachedSplitExpenses;
@@ -77,9 +74,6 @@ class _TransactionListViewState extends State<TransactionListView> {
   String? _cachedSearchQuery;
 
   List<_FeedEntry> _cachedFeedEntries = const [];
-  double _cachedCashIncome = 0;
-  double _cachedCashExpense = 0;
-  int _cachedMergedCount = 0;
 
   void _ensureMemoizedFeed(
     TransactionViewModel viewModel,
@@ -115,16 +109,6 @@ class _TransactionListViewState extends State<TransactionListView> {
     final splitById = <String, SplitExpenseModel>{
       for (final s in splits) s.id: s,
     };
-
-    double cashIncome = 0;
-    double cashExpense = 0;
-    for (final t in personalTxs) {
-      if (t.type == 'income') {
-        cashIncome += t.amount;
-      } else {
-        cashExpense += t.amount;
-      }
-    }
 
     // Group by local calendar day.
     final grouped = <DateTime, List<TransactionModel>>{};
@@ -178,40 +162,6 @@ class _TransactionListViewState extends State<TransactionListView> {
     _cachedEndDate = viewModel.filterEndDate;
     _cachedSearchQuery = viewModel.searchQuery;
     _cachedFeedEntries = entries;
-    _cachedCashIncome = cashIncome;
-    _cachedCashExpense = cashExpense;
-    _cachedMergedCount = merged.length;
-  }
-
-  String _resolvePeriodLabel(TransactionViewModel vm) {
-    final start = vm.filterStartDate;
-    final end = vm.filterEndDate;
-    if (start != null && end != null) {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final sameEnd =
-          end.year == today.year &&
-          end.month == today.month &&
-          end.day == today.day;
-      if (sameEnd && start == today.subtract(const Duration(days: 6))) {
-        return 'Cashflow · Last 7 Days';
-      }
-      if (sameEnd && start == today.subtract(const Duration(days: 29))) {
-        return 'Cashflow · Last 30 Days';
-      }
-      if (sameEnd && start == DateTime(now.year, now.month, 1)) {
-        return 'Cashflow · This Month';
-      }
-      if (sameEnd && start == DateTime(now.year, 1, 1)) {
-        return 'Cashflow · This Year';
-      }
-      return '${_periodMonthFormat.format(start)} – ${_periodMonthFormat.format(end)}';
-    }
-    if (ActiveFilterChipsBar.hasActiveFilters(vm) ||
-        vm.searchQuery.isNotEmpty) {
-      return 'Cashflow · Filtered';
-    }
-    return 'Cashflow · All Time';
   }
 
   @override
@@ -366,15 +316,6 @@ class _TransactionListViewState extends State<TransactionListView> {
         final hasFilters =
             ActiveFilterChipsBar.hasActiveFilters(viewModel) ||
             viewModel.searchQuery.isNotEmpty;
-        final isCashflowMinimized = context.select<ThemeViewModel, bool>(
-          (vm) => vm.isCashflowCardMinimized,
-        );
-        void toggleCashflowMinimized() {
-          AppHaptics.selectionClick(context);
-          context.read<ThemeViewModel>().setCashflowCardMinimized(
-            !isCashflowMinimized,
-          );
-        }
 
         return Column(
           children: [
@@ -391,19 +332,6 @@ class _TransactionListViewState extends State<TransactionListView> {
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                         children: [
-                          HomeSummaryCard(
-                            income: _cachedCashIncome,
-                            expense: _cachedCashExpense,
-                            transactionCount: _cachedMergedCount,
-                            periodLabel: _resolvePeriodLabel(viewModel),
-                            pendingSplitOwedToUser:
-                                splitViewModel.totalOwedToUser,
-                            pendingSplitUserOwes: splitViewModel.totalUserOwes,
-                            onOpenSplitTab: widget.onOpenSplitTab,
-                            isMinimized: isCashflowMinimized,
-                            onToggleMinimized: toggleCashflowMinimized,
-                          ),
-                          const SizedBox(height: 24),
                           EmptyStateView(
                             icon: hasFilters
                                 ? Icons.filter_list_off_rounded
@@ -436,30 +364,10 @@ class _TransactionListViewState extends State<TransactionListView> {
                         controller: _scrollController,
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                        // +1 summary header +1 trailing footer/FAB clearance
-                        itemCount: _cachedFeedEntries.length + 2,
+                        // +1 trailing footer/FAB clearance
+                        itemCount: _cachedFeedEntries.length + 1,
                         itemBuilder: (context, index) {
-                          if (index == 0) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: HomeSummaryCard(
-                                income: _cachedCashIncome,
-                                expense: _cachedCashExpense,
-                                transactionCount: _cachedMergedCount,
-                                periodLabel: _resolvePeriodLabel(viewModel),
-                                pendingSplitOwedToUser:
-                                    splitViewModel.totalOwedToUser,
-                                pendingSplitUserOwes:
-                                    splitViewModel.totalUserOwes,
-                                onOpenSplitTab: widget.onOpenSplitTab,
-                                isMinimized: isCashflowMinimized,
-                                onToggleMinimized: toggleCashflowMinimized,
-                              ),
-                            );
-                          }
-
-                          final entryIndex = index - 1;
-                          if (entryIndex == _cachedFeedEntries.length) {
+                          if (index == _cachedFeedEntries.length) {
                             if (viewModel.isLoadingMore) {
                               return const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 24),
@@ -471,12 +379,12 @@ class _TransactionListViewState extends State<TransactionListView> {
                             );
                           }
 
-                          final entry = _cachedFeedEntries[entryIndex];
+                          final entry = _cachedFeedEntries[index];
                           if (entry is _DateHeaderEntry) {
                             return _buildDateHeader(
                               context,
                               entry,
-                              isFirstHeader: entryIndex == 0,
+                              isFirstHeader: index == 0,
                             );
                           }
 
