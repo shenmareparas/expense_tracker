@@ -100,7 +100,7 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
 - **Batch API Calls**: Two new methods reduce N sequential round-trips to a single `inFilter` call:
   - `updateSplitExpenseStatusBatch(ids, status)` -- used by `settleUpWithPartner()` to settle all pending splits in one shot.
   - `deleteSplitExpenses(ids)` -- used by `updateSplitExpenseGroup()` to delete old split records in one shot.
-- **Request Deduplication**: Concurrency guards using `_ongoingTransactionFetch`, `_ongoingSplitFetch`, and `_ongoingProfilesFetch` (via the `Completer` pattern) prevent concurrent callers from spawning duplicate identical network requests.
+- **Request Deduplication**: Concurrency guards using `_ongoingTransactionFetches` (keyed by `filterKey` including `limit`/`offset` so concurrent Home all-time and Analytics date-range queries never collide), `_ongoingSplitFetch`, and `_ongoingProfilesFetch` (via the `Completer` pattern) prevent concurrent callers from spawning duplicate identical network requests.
 - **Pull-to-Refresh Force Bypass**: Pulling down to refresh on the home feed, split feed (`SplitPage`), or friend detail page (`UserSplitDetailPage`) passes `forceRefresh: true` to bypass TTL caches and pull fresh data from Supabase.
 - **Connectivity Pre-Check on Writes**: All write operations in `DatabaseService` call `_executeMutation()` instead of `_execute()`. `_executeMutation` first calls `ConnectivityChecker.isConnected()` (via `connectivity_plus`) and throws `NetworkException` immediately if no interface is active. Read operations use `_execute()` directly since the in-memory cache usually satisfies them without hitting the network.
 - **`clearCache()`**: Called on sign-out via `AuthViewModel.signOut()` to clear transactions, categories, split expenses, and profile caches, preventing cross-user data leakage.
@@ -191,7 +191,7 @@ All data columns map strictly between remote database fields and Flutter immutab
 7. **Persistent Tab Navigation (`IndexedStack`)**: `HomePage` uses `IndexedStack` across Transactions, Split, Analytics, and Settings so scroll positions, search queries, and Analytics timeframe state persist when switching tabs.
 8. **Semantic Design Tokens (`AppSemanticColors`)**: Use `AppSemanticColors.of(context)`, `AppRadii`, `AppSpacing`, and `appHeroSurfaceDecoration(context, accentColor: ...)` from `lib/theme/app_tokens.dart` for flat M3 tonal hero surfaces, borders, and status colors matching the rest of the app (avoid opaque gradient slabs or glow shadows).
 9. **Formatting & Visual Helpers**: Format all currency with `CurrencyFormatter` (`en_IN`, tabular figures), map category badges via `CategoryIcons.forCategory()`, and color friend/user avatars via `AvatarColors.forKey()`.
-10. **Shared UI Primitives**: Reuse `SummaryHeroCard`, `HeroStatusPill`, `HeroMetricTile`, `HeroRatioBar`, `EmptyStateView`, `showAppConfirmDialog`, `CategoryChipPicker`, and `QuickDateTimeRow` from `lib/widgets/` rather than duplicating hero tiles, dialogs, empty states, or date/category pickers in views.
+10. **Shared UI Primitives**: Reuse `SummaryHeroCard`, `HeroStatusPill`, `HeroMetricTile`, `HeroRatioBar`, `EmptyStateView`, `showAppConfirmDialog`, `CategoryChipPicker` (auto-scrolls the selected category into view on open and selection changes via `GlobalKey` + `Scrollable.ensureVisible`), and `QuickDateTimeRow` from `lib/widgets/` rather than duplicating hero tiles, dialogs, empty states, or date/category pickers in views.
 
 ---
 
@@ -205,7 +205,7 @@ All data columns map strictly between remote database fields and Flutter immutab
 2. **Imports**: Use relative imports (e.g. `import '../../models/transaction.dart'`) for internal packages within the project.
 3. **Lint Rules**: Follow all rules defined in `analysis_options.yaml`.
 4. **Singleton Services**: Access `DatabaseService` and `AuthService` via `.instance` -- never construct them directly.
-5. **Analytics Memoization**: `AnalyticsPage` maintains its own memoized derived state (totals, daily data) to prevent full re-aggregation on chart touch interactions. This is intentional.
+5. **Analytics Memoization & Snapshot Isolation**: `AnalyticsPage` maintains its own memoized derived state (totals, daily data) to prevent full re-aggregation on chart touch interactions, reads `TransactionViewModel.analyticsTransactions` (separate from `transactions`), tracks `isLoadingAnalytics`, and guards `loadAnalyticsSnapshot()` with a request ID counter against out-of-order responses.
 6. **`SplitViewModel` cross-VM calls**: `toggleSettled` and `settleUpWithPartner` accept `TransactionViewModel?` to record settlement transactions. Always pass the live `TransactionViewModel` from the build context when calling these.
 7. **`SplitViewModel` current user getters**: Use `SplitViewModel.currentUserId`, `SplitViewModel.currentUserDisplayName`, and `SplitViewModel.currentUserEmail` to get the signed-in user's identity in split-related Views. Do not call `AuthService` or `Supabase` SDK from the View layer.
 8. **Amount Input & Math Operations**: Always route mathematical evaluations through `MathEvaluator.evaluate` and format calculated results with `MathEvaluator.format`. Attach `MathOperationsBar` to amount fields and maintain `_amountFocusNode` listeners to auto-calculate expressions upon field unfocus and before submission.

@@ -5,7 +5,11 @@ import '../utils/category_icons.dart';
 import '../utils/haptics.dart';
 
 /// Horizontal scrollable category chip picker with a "More" sheet fallback.
-class CategoryChipPicker extends StatelessWidget {
+///
+/// Automatically scrolls the currently selected category into view on initial
+/// mount (e.g. when editing an existing transaction) and whenever the
+/// selection changes externally (e.g. from the "More" sheet).
+class CategoryChipPicker extends StatefulWidget {
   final List<String> categories;
   final String? selectedCategory;
   final bool isIncome;
@@ -22,127 +26,194 @@ class CategoryChipPicker extends StatelessWidget {
   });
 
   @override
+  State<CategoryChipPicker> createState() => _CategoryChipPickerState();
+}
+
+class _CategoryChipPickerState extends State<CategoryChipPicker> {
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _chipKeys = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleScrollToSelected(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant CategoryChipPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedCategory != widget.selectedCategory ||
+        oldWidget.categories.length != widget.categories.length) {
+      _scheduleScrollToSelected(animate: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  GlobalKey _keyFor(String category) =>
+      _chipKeys.putIfAbsent(category, () => GlobalKey());
+
+  void _scheduleScrollToSelected({required bool animate}) {
+    final selected = widget.selectedCategory;
+    if (selected == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _chipKeys[selected]?.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    if (categories.isEmpty) {
+    if (widget.categories.isEmpty) {
       return Text(
         'No categories available',
         style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
       );
     }
 
-    // Always ensure currently selected category is visible inline.
-    final effectiveList = <String>[...categories];
-    if (selectedCategory != null && !effectiveList.contains(selectedCategory)) {
-      effectiveList.insert(0, selectedCategory!);
+    // Always ensure currently selected category is present inline.
+    final effectiveList = <String>[...widget.categories];
+    if (widget.selectedCategory != null &&
+        !effectiveList.contains(widget.selectedCategory)) {
+      effectiveList.insert(0, widget.selectedCategory!);
     }
 
-    final showMoreButton = effectiveList.length > maxInlineCount;
+    final showMoreButton = effectiveList.length > widget.maxInlineCount;
     final inlineItems = showMoreButton
-        ? effectiveList.take(maxInlineCount).toList()
+        ? effectiveList.take(widget.maxInlineCount).toList()
         : effectiveList;
     if (showMoreButton &&
-        selectedCategory != null &&
-        !inlineItems.contains(selectedCategory)) {
+        widget.selectedCategory != null &&
+        !inlineItems.contains(widget.selectedCategory)) {
       inlineItems.removeLast();
-      inlineItems.insert(0, selectedCategory!);
+      inlineItems.insert(0, widget.selectedCategory!);
     }
 
+    // Use Row inside SingleChildScrollView (bounded by maxInlineCount) so every
+    // inline chip has a live GlobalKey context for reliable ensureVisible.
     return SizedBox(
       height: 44,
-      child: ListView.separated(
+      child: SingleChildScrollView(
+        controller: _scrollController,
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        itemCount: inlineItems.length + (showMoreButton ? 1 : 0),
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          if (showMoreButton && index == inlineItems.length) {
-            return ActionChip(
-              avatar: Icon(
-                Icons.grid_view_rounded,
-                size: 16,
-                color: theme.colorScheme.primary,
+        child: Row(
+          children: [
+            for (int index = 0; index < inlineItems.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              _buildChip(
+                context,
+                category: inlineItems[index],
+                theme: theme,
+                isDark: isDark,
               ),
-              label: const Text('More'),
-              onPressed: () => _showAllCategoriesSheet(context, effectiveList),
-              shape: RoundedRectangleBorder(borderRadius: AppRadii.pillBorder),
-              side: BorderSide(
-                color: theme.colorScheme.outline.withValues(alpha: 0.2),
-              ),
-              backgroundColor: theme.colorScheme.surface,
-            );
-          }
-
-          final category = inlineItems[index];
-          final visual = CategoryIcons.forCategory(
-            category,
-            isIncome: isIncome,
-          );
-          final isSelected = selectedCategory == category;
-
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? visual.color.withValues(alpha: isDark ? 0.24 : 0.14)
-                  : (isDark
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : theme.colorScheme.surfaceContainerHighest.withValues(
-                            alpha: 0.45,
-                          )),
-              borderRadius: AppRadii.pillBorder,
-              border: Border.all(
-                color: isSelected
-                    ? visual.color.withValues(alpha: isDark ? 0.7 : 0.55)
-                    : Colors.transparent,
-                width: 1.4,
-              ),
-            ),
-            child: InkWell(
-              onTap: () {
-                AppHaptics.selectionClick(context);
-                onSelected(category);
-              },
-              borderRadius: AppRadii.pillBorder,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
+            ],
+            if (showMoreButton) ...[
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: Icon(
+                  Icons.grid_view_rounded,
+                  size: 16,
+                  color: theme.colorScheme.primary,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      visual.icon,
-                      size: 16,
-                      color: isSelected
-                          ? visual.color
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      category,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: isSelected
-                            ? (isDark
-                                  ? Color.lerp(visual.color, Colors.white, 0.3)
-                                  : Color.lerp(visual.color, Colors.black, 0.2))
-                            : theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
+                label: const Text('More'),
+                onPressed: () =>
+                    _showAllCategoriesSheet(context, effectiveList),
+                shape: RoundedRectangleBorder(
+                  borderRadius: AppRadii.pillBorder,
                 ),
+                side: BorderSide(
+                  color: theme.colorScheme.outline.withValues(alpha: 0.2),
+                ),
+                backgroundColor: theme.colorScheme.surface,
               ),
-            ),
-          );
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChip(
+    BuildContext context, {
+    required String category,
+    required ThemeData theme,
+    required bool isDark,
+  }) {
+    final visual = CategoryIcons.forCategory(
+      category,
+      isIncome: widget.isIncome,
+    );
+    final isSelected = widget.selectedCategory == category;
+
+    return AnimatedContainer(
+      key: _keyFor(category),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: isSelected
+            ? visual.color.withValues(alpha: isDark ? 0.24 : 0.14)
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : theme.colorScheme.surfaceContainerHighest.withValues(
+                      alpha: 0.45,
+                    )),
+        borderRadius: AppRadii.pillBorder,
+        border: Border.all(
+          color: isSelected
+              ? visual.color.withValues(alpha: isDark ? 0.7 : 0.55)
+              : Colors.transparent,
+          width: 1.4,
+        ),
+      ),
+      child: InkWell(
+        onTap: () {
+          AppHaptics.selectionClick(context);
+          widget.onSelected(category);
         },
+        borderRadius: AppRadii.pillBorder,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                visual.icon,
+                size: 16,
+                color: isSelected
+                    ? visual.color
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                category,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected
+                      ? (isDark
+                            ? Color.lerp(visual.color, Colors.white, 0.3)
+                            : Color.lerp(visual.color, Colors.black, 0.2))
+                      : theme.colorScheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -214,13 +285,13 @@ class CategoryChipPicker extends StatelessWidget {
                       children: allCategories.map((category) {
                         final visual = CategoryIcons.forCategory(
                           category,
-                          isIncome: isIncome,
+                          isIncome: widget.isIncome,
                         );
-                        final isSelected = selectedCategory == category;
+                        final isSelected = widget.selectedCategory == category;
                         return InkWell(
                           onTap: () {
                             AppHaptics.selectionClick(ctx);
-                            onSelected(category);
+                            widget.onSelected(category);
                             Navigator.pop(ctx);
                           },
                           borderRadius: AppRadii.mdBorder,
@@ -247,7 +318,11 @@ class CategoryChipPicker extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(visual.icon, size: 18, color: visual.color),
+                                Icon(
+                                  visual.icon,
+                                  size: 18,
+                                  color: visual.color,
+                                ),
                                 const SizedBox(width: 8),
                                 Text(
                                   category,

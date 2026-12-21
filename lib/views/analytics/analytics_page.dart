@@ -288,7 +288,16 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
     return Consumer3<TransactionViewModel, CategoryViewModel, SplitViewModel>(
       builder: (context, viewModel, categoryViewModel, splitViewModel, child) {
-        final rawTransactions = viewModel.transactions;
+        final rawTransactions = viewModel.analyticsTransactions;
+        if (!viewModel.hasAnalyticsSnapshot &&
+            !viewModel.isLoadingAnalytics &&
+            viewModel.errorMessage == null &&
+            _selectedTimePeriod != 'custom') {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _applyFiltersSilently(_selectedTimePeriod);
+          });
+        }
         if (_memoizedRawTransactions != rawTransactions ||
             _memoizedSplitExpenses != splitViewModel.splitExpenses ||
             _memoizedTransformStartDate != viewModel.analyticsStartDate ||
@@ -306,7 +315,10 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         }
         final transactions = _transformedTransactions;
 
-        if (viewModel.isLoading && transactions.isEmpty) {
+        if ((viewModel.isLoading ||
+                (viewModel.isLoadingAnalytics &&
+                    !viewModel.hasAnalyticsSnapshot)) &&
+            transactions.isEmpty) {
           return const Center(child: LoadingIndicator());
         }
 

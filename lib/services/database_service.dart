@@ -81,9 +81,11 @@ class DatabaseService {
   DateTime? _transactionsFetchedAt;
   String? _cachedFilterKey;
 
-  /// In-flight request deduplicator — prevents concurrent callers from each
-  /// firing their own network request before the first one resolves.
-  Completer<List<TransactionModel>>? _ongoingTransactionFetch;
+  /// In-flight request deduplicators keyed by query filter so concurrent
+  /// callers with different filters (e.g. Home all-time vs Analytics 7D) never
+  /// hijack each other's Future.
+  final Map<String, Completer<List<TransactionModel>>>
+  _ongoingTransactionFetches = {};
 
   List<CategoryModel>? _cachedCategories;
   DateTime? _categoriesFetchedAt;
@@ -140,6 +142,8 @@ class DatabaseService {
       paymentMethod ?? '',
       startDate?.toIso8601String() ?? '',
       endDate?.toIso8601String() ?? '',
+      limit?.toString() ?? '',
+      offset?.toString() ?? '',
     ].join('|');
 
     final canUseCache =
@@ -154,13 +158,13 @@ class DatabaseService {
 
     Completer<List<TransactionModel>>? completer;
 
-    if (_ongoingTransactionFetch != null && !forceRefresh) {
-      return _ongoingTransactionFetch!.future;
-    }
-
     if (!forceRefresh) {
+      final ongoing = _ongoingTransactionFetches[filterKey];
+      if (ongoing != null) {
+        return ongoing.future;
+      }
       completer = Completer<List<TransactionModel>>();
-      _ongoingTransactionFetch = completer;
+      _ongoingTransactionFetches[filterKey] = completer;
     }
 
     try {
@@ -225,8 +229,9 @@ class DatabaseService {
       completer?.completeError(mapped);
       throw mapped;
     } finally {
-      if (_ongoingTransactionFetch == completer) {
-        _ongoingTransactionFetch = null;
+      if (completer != null &&
+          _ongoingTransactionFetches[filterKey] == completer) {
+        _ongoingTransactionFetches.remove(filterKey);
       }
     }
   }

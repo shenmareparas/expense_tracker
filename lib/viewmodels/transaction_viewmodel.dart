@@ -32,7 +32,11 @@ class TransactionViewModel extends ChangeNotifier {
   final DatabaseService _databaseService = DatabaseService.instance;
 
   List<TransactionModel> _transactions = [];
-  List<TransactionModel> get transactions =>
+  List<TransactionModel> get transactions => _transactions;
+
+  /// Returns the active date-scoped analytics snapshot when loaded, falling
+  /// back to [_transactions] only before the first snapshot resolves.
+  List<TransactionModel> get analyticsTransactions =>
       _hasAnalyticsSnapshot ? _analyticsTransactions : _transactions;
 
   /// Returns transactions filtered by local search query.
@@ -47,6 +51,9 @@ class TransactionViewModel extends ChangeNotifier {
   List<TransactionModel> _analyticsTransactions = [];
   bool _hasAnalyticsSnapshot = false;
   bool get hasAnalyticsSnapshot => _hasAnalyticsSnapshot;
+  bool _isLoadingAnalytics = false;
+  bool get isLoadingAnalytics => _isLoadingAnalytics;
+  int _analyticsRequestId = 0;
 
   // ── Filter & Search State ─────────────────────────────────────────────
 
@@ -419,6 +426,8 @@ class TransactionViewModel extends ChangeNotifier {
     DateTime? endDate,
     bool forceRefresh = false,
   }) async {
+    final requestId = ++_analyticsRequestId;
+    _isLoadingAnalytics = true;
     _errorMessage = null;
     _analyticsStartDate = startDate != null
         ? DateTime(startDate.year, startDate.month, startDate.day)
@@ -426,6 +435,7 @@ class TransactionViewModel extends ChangeNotifier {
     _analyticsEndDate = endDate != null
         ? DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59, 999)
         : null;
+    notifyListeners();
     try {
       final result = await _databaseService.getTransactions(
         forceRefresh: forceRefresh,
@@ -436,13 +446,18 @@ class TransactionViewModel extends ChangeNotifier {
         startDate: _analyticsStartDate,
         endDate: _analyticsEndDate,
       );
+      if (requestId != _analyticsRequestId) return;
       _analyticsTransactions = List.from(result);
       _hasAnalyticsSnapshot = true;
       _recomputeAggregates();
-      notifyListeners();
     } catch (e) {
+      if (requestId != _analyticsRequestId) return;
       _errorMessage = _mapError(e);
-      notifyListeners();
+    } finally {
+      if (requestId == _analyticsRequestId) {
+        _isLoadingAnalytics = false;
+        notifyListeners();
+      }
     }
   }
 
