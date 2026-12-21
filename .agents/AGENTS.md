@@ -187,7 +187,10 @@ All data columns map strictly between remote database fields and Flutter immutab
 4. **Scroll-to-Top Gesture**: Tapping the active navigation item or the `AppBar` title smoothly scrolls scrollable lists back to the top (`ScrollController.animateTo(0)`).
 5. **Tactile Haptic Feedback**: Use `AppHaptics` in `lib/utils/haptics.dart` rather than calling standard `HapticFeedback` directly. Verify `ThemeViewModel.hapticEnabled` before executing haptic events.
 6. **Card Clipping & Rounded Highlights**: Always set `clipBehavior: Clip.antiAlias` on `Card` and matching `shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(...))` on `ListTile` so press/hold highlights conform perfectly to card rounded corners.
-7. **AnimatedSwitcher Navigation**: `HomePage` uses `AnimatedSwitcher` with a fade + vertical slide transition between tabs.
+7. **Persistent Tab Navigation (`IndexedStack`)**: `HomePage` uses `IndexedStack` across Transactions, Split, Analytics, and Settings so scroll positions, search queries, and Analytics timeframe state persist when switching tabs.
+8. **Semantic Design Tokens (`AppSemanticColors`)**: Use `AppSemanticColors.of(context)`, `AppRadii`, `AppSpacing`, and `appHeroGradient(context)` from `lib/theme/app_tokens.dart` for consistent light/dark surfaces, borders, and status colors.
+9. **Formatting & Visual Helpers**: Format all currency with `CurrencyFormatter` (`en_IN`, tabular figures), map category badges via `CategoryIcons.forCategory()`, and color friend/user avatars via `AvatarColors.forKey()`.
+10. **Shared UI Primitives**: Reuse `SummaryHeroCard`, `EmptyStateView`, `showAppConfirmDialog`, `CategoryChipPicker`, and `QuickDateTimeRow` from `lib/widgets/` rather than duplicating dialogs, empty states, or date/category pickers in views.
 
 ---
 

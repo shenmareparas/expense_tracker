@@ -71,9 +71,11 @@ flutter pub get
 
 ```
 lib/
-├── app/         # MyApp: MultiProvider setup + MaterialApp theming (light + dark)
+├── app/         # MyApp: MultiProvider setup + MaterialApp theming (light + dark, AppSemanticColors)
 │   ├── app.dart
 │   └── supabase_config.dart # SupabaseConfig singleton (compile-time credentials, client accessor)
+├── theme/       # Design system tokens
+│   └── app_tokens.dart # AppRadii, AppSpacing, AppSemanticColors ThemeExtension, appHeroGradient
 ├── models/      # Immutable domain models -- no Flutter imports, no logic
 │   ├── category.dart   # CategoryModel: CRUD fields, sortWithOtherLast static helper
 │   ├── profile.dart    # ProfileModel: id, email, name, displayName getter
@@ -84,40 +86,61 @@ lib/
 │   ├── database_service.dart # DatabaseService: TTL cache, Completer dedup, all PostgREST ops
 │   └── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, table formatting, viewing, sharing & saving
 ├── viewmodels/  # ChangeNotifier state machines -- all business logic lives here
-│   ├── auth_viewmodel.dart # Auth state, loading/error flags, recovery mode detection
+│   ├── auth_viewmodel.dart # Auth state, loading/error flags, recovery mode, currentUserName/currentUserEmail
 │   ├── category_viewmodel.dart # Category CRUD, drag reorder, seeding, computed name lists
-│   ├── split_viewmodel.dart # Feed, net balances, settle up, hidden friends; currentUserDisplayName/currentUserEmail via AuthService, profile list
-│   ├── theme_viewmodel.dart # Theme mode, haptics, analytics tab preferences (SharedPreferences)
-│   └── transaction_viewmodel.dart # Transaction feed, filters, search, analytics snapshot, optimistic ops, fetchTransactionsForExport
+│   ├── split_viewmodel.dart # Feed, net balances, settle up, hidden friends; currentUserDisplayName/currentUserEmail via AuthService
+│   ├── theme_viewmodel.dart # Theme mode, dynamic color, haptics, analytics tab defaults/order (SharedPreferences)
+│   └── transaction_viewmodel.dart # Transaction feed, filters, category/desc/amount search, analytics snapshot, optimistic ops, PDF export
 ├── views/       # UI screens -- consume ViewModels only, no direct SDK access
 │   ├── analytics/
-│   │   └── analytics_page.dart # FL Chart pie + trend bar, memoized per-category aggregations
+│   │   ├── analytics_page.dart # Memoized Analytics coordinator & period selector
+│   │   └── widgets/
+│   │       ├── analytics_category_breakdown.dart # Category breakdown list with mapped icons & clear filter
+│   │       ├── analytics_charts.dart # AnalyticsPieChart (Total + legend) & AnalyticsBarChart (nice Y-axis intervals)
+│   │       ├── analytics_hero_card.dart # Expressive hero card with customizable tabs
+│   │       └── analytics_insights_grid.dart # Daily avg, highest day, top category, savings rate / payment mix
 │   ├── auth/
 │   │   ├── auth_gate.dart   # Routes to LoginPage / HomePage / UpdatePasswordPage
-│   │   ├── forgot_password_page.dart # Two-step OTP recovery flow
-│   │   ├── login_page.dart  # Login + signup form
-│   │   └── update_password_page.dart # Post-recovery password update
+│   │   ├── forgot_password_page.dart # Two-step OTP recovery flow with inline validation
+│   │   ├── login_page.dart  # Login + signup form with AutofillGroup & inline validation
+│   │   ├── update_password_page.dart # Post-recovery password update
+│   │   └── widgets/
+│   │       └── auth_card_shell.dart # Shared responsive M3 Expressive auth shell
 │   ├── home/
-│   │   ├── home_page.dart   # Bottom nav shell, AnimatedSwitcher tab transitions
+│   │   ├── home_page.dart   # Persistent IndexedStack shell, search, quick PDF export, labeled FAB
 │   │   └── widgets/
+│   │       ├── active_filter_chips.dart # Dismissible active filter chips strip
 │   │       ├── export_pdf_bottom_sheet.dart # PDF Statement export filter sheet & top status toasts
-│   │       ├── filter_bottom_sheet.dart # Filter modal (type with All/Income/Expense/Split, categories, payment, dates)
-│   │       └── transaction_list.dart # Paginated feed merging personal transactions and borrower split obligations
+│   │       ├── filter_bottom_sheet.dart # Keyboard-safe filter modal (pinned header/footer)
+│   │       ├── home_summary_card.dart # Compact live cashflow hero card + pending split shortcut
+│   │       ├── transaction_list.dart # Date-grouped feed with daily subtotals & memoized merge
+│   │       └── transaction_tile.dart # Category icon row card with cleaned split title & micro-badges
 │   ├── settings/
-│   │   ├── manage_categories_page.dart # Add/edit/delete/reorder categories
-│   │   └── settings_page.dart   # All app settings with Consumer bindings
+│   │   ├── manage_categories_page.dart # Add/edit/delete/reorder categories with mapped icons
+│   │   └── settings_page.dart   # Profile header card, 1-tap theme SegmentedButton, preferences, export, sign out
 │   ├── split/
-│   │   ├── add_split_page.dart # 6 split modes, Who Paid selector, live previews; user identity via SplitViewModel
-│   │   ├── split_page.dart   # Friends overview with balance indicators
-│   │   ├── user_split_detail_page.dart # Per-friend expense timeline, rename/delete custom friend + Settle Up
+│   │   ├── add_split_page.dart # 6 split modes, prefill handoff from AddTransactionPage, sticky CTA
+│   │   ├── split_page.dart   # Friends overview, interactive balance filter cards, search, Active/Settled groups
+│   │   ├── user_split_detail_page.dart # Per-friend timeline, All/Pending/Settled filters, Settle Up
 │   │   └── widgets/
-│   │       └── split_payer_picker_sheet.dart # Extracted Choose Payer modal bottom sheet
+│   │       ├── split_options_sheet.dart # Extracted keyboard-safe 6-mode split options sheet
+│   │       ├── split_partner_picker_sheet.dart # Extracted multi-select friend picker sheet
+│   │       ├── split_payer_picker_sheet.dart # Extracted Choose Payer modal bottom sheet
+│   │       └── split_summary_card.dart # Interactive sentence card + live net impact summary
 │   └── transaction/
-│       └── add_transaction_page.dart # Add/edit transaction form with math input & operations bar
+│       └── add_transaction_page.dart # Hero ₹ amount header, CategoryChipPicker, QuickDateTimeRow, split handoff
 ├── widgets/
 │   ├── app_dropdown.dart    # AppDropdown<T> and AppDropdownButton<T> styled wrappers
-│   └── math_operations_bar.dart # Interactive math toolbar (+, −, ×, ÷, C) + live calculation preview pill
+│   ├── category_chip_picker.dart # Horizontal icon category chip strip + More sheet
+│   ├── confirm_dialog.dart  # Shared showAppConfirmDialog modal
+│   ├── empty_state_view.dart # Shared EmptyStateView with icon halo & optional CTA
+│   ├── math_operations_bar.dart # Interactive math toolbar (+, −, ×, ÷, C) + live calculation preview pill
+│   ├── quick_date_time_row.dart # Today / Yesterday / Pick date + time pills
+│   └── summary_hero_card.dart # Shared adaptive gradient hero container
 └── utils/
+    ├── avatar_colors.dart   # Deterministic M3-harmonized avatar tint pairs
+    ├── category_icons.dart  # Category-to-icon and accent color mapping
+    ├── currency_formatter.dart # Indian numbering (en_IN), compact units (k/L/Cr), nice chart axis intervals
     ├── date_formatter.dart # DateFormatter: relative dates (Today/Yesterday) + time
     ├── exceptions.dart   # Typed exception hierarchy: AppException -> Data/Auth/Network/Unauth
     ├── haptics.dart      # AppHaptics: conditional haptic helpers via ThemeViewModel
