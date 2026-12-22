@@ -79,10 +79,15 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
   - **Swipe Left (`endToStart`)**: Delete with `showAppConfirmDialog` confirmation.
   - **Swipe Right (`startToEnd`) on regular personal transactions**: Duplicate for Today (`TransactionViewModel.duplicateTransactionForToday`) with confirmation dialog and `UNDO` snackbar. Disabled on payer `Split:` personal transactions to avoid orphaned headers.
   - **Swipe Right (`startToEnd`) on borrower split tiles (`TransactionListView`) & split tiles (`UserSplitDetailPage`)**: Mark as Settled / Mark as Pending (`SplitViewModel.toggleSettled`) with confirmation dialog (green check when pending, amber undo when settled).
-- **Transaction Type Filter - Split**: `filter_bottom_sheet.dart` includes a dedicated **Split** choice chip alongside `All`, `Income`, and `Expense`:
+- **Transaction Type Filter - Split & Unified Filter/Export Sheets**: `filter_bottom_sheet.dart` and `export_pdf_bottom_sheet.dart` share a unified Material 3 layout matching `AddTransactionPage`:
+  - `primaryContainer` icon badge header with `Divider(height: 20)` and uppercase micro-labels (`TRANSACTION TYPE`, `PAYMENT METHOD`, `CATEGORY`, `DATE RANGE`).
+  - `SegmentedButton` controls for **Transaction Type** (`All`, `Expense`, `Income`, `Split`) and **Payment Method** (`All`, `UPI`, `Cash`) styled with `AppSemanticColors` (`semantics.expense`, `semantics.income`, `semantics.upi`, `semantics.cash`, `semantics.cardBorder`).
+  - Compact single-row horizontal `SingleChildScrollView` of stadium `ChoiceChip`s (`visualDensity: VisualDensity.compact`, `showCheckmark: false`) for **Category** with an `All` chip and `Clear (N)` action.
+  - Shared `DateRangeSelector` and `buildDateRangePickerField` widgets (exported from `filter_bottom_sheet.dart`) placed at the bottom of both sheets; `export_pdf_bottom_sheet.dart` defaults to **Last 7 Days** (`today - 6 days` through `today 23:59:59`).
   - Filtering by `Expense` excludes unpaid borrower split obligations.
   - Filtering by `Split` displays expense categories, queries `DatabaseService.getTransactions()` using `description ILIKE 'split:%'` for payer split transactions, and combines them with borrower split obligations (`getBorrowerSplitTransactions()`).
   - Supported identically in `export_pdf_bottom_sheet.dart` for PDF statement exports (including borrower splits via `extraBorrowerSplits`).
+- **Keyboard-Stable FABs**: Both `Scaffold`s hosting a `floatingActionButton` (`HomePage` and `ManageCategoriesPage`) set `resizeToAvoidBottomInset: false` so FABs remain anchored at the bottom behind dialogs and keyboards instead of jumping up when a dialog opens the soft keyboard.
 - **Bidirectional Split & Personal Transaction Sync**:
   - Editing or deleting a split expense from `AddSplitPage` or `UserSplitDetailPage` automatically updates or deletes the corresponding personal transaction.
   - Editing or deleting a split transaction from `AddTransactionPage` or `TransactionListView` automatically updates or deletes the corresponding split expense in `SplitViewModel`.

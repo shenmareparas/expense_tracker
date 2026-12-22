@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../theme/app_tokens.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../viewmodels/category_viewmodel.dart';
 import '../../../viewmodels/split_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
 import '../../../widgets/top_toast.dart';
+import 'filter_bottom_sheet.dart';
 
 /// Bottom sheet dialog allowing users to configure filters and export transactions to PDF.
 void showExportPdfBottomSheet(BuildContext context) {
@@ -31,7 +33,6 @@ class _ExportPdfSheet extends StatefulWidget {
 
 class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   static final DateFormat _fileDateFormat = DateFormat('yyyyMMdd_HHmmss');
-  static final DateFormat _shortDateFormat = DateFormat('d MMM');
 
   // Filters
   String _datePreset = 'This Month'; // 'All Time', 'This Month', 'Last Month', 'This Year', 'Custom'
@@ -48,14 +49,21 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   @override
   void initState() {
     super.initState();
-    _applyDatePreset('This Month');
+    _applyDatePreset('Last 7 Days');
   }
 
   void _applyDatePreset(String preset) {
     final now = DateTime.now();
     setState(() {
       _datePreset = preset;
-      if (preset == 'This Month') {
+      if (preset == 'Last 7 Days') {
+        _startDate = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(const Duration(days: 6));
+        _endDate = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+      } else if (preset == 'This Month') {
         _startDate = DateTime(now.year, now.month, 1);
         _endDate = DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999);
       } else if (preset == 'Last Month') {
@@ -246,6 +254,19 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final typeAccent = switch (_selectedType) {
+      'income' => semantics.income,
+      'expense' => semantics.expense,
+      'split' => Colors.orange,
+      _ => colorScheme.primary,
+    };
+    final methodAccent = switch (_selectedPaymentMethod) {
+      'upi' => semantics.upi,
+      'cash' => semantics.cash,
+      _ => colorScheme.primary,
+    };
     final txVm = context.watch<TransactionViewModel>();
     final splitVm = context.watch<SplitViewModel>();
     final catVm = context.watch<CategoryViewModel>();
@@ -390,7 +411,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                 ),
               ),
 
-              const Divider(height: 16),
+              const Divider(height: 20),
 
               // Middle Scrollable Options
               Flexible(
@@ -399,65 +420,15 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Date Range Section
-                      _buildSectionHeader('DATE RANGE'),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          ...[
-                            'This Month',
-                            'Last Month',
-                            'This Year',
-                            'All Time',
-                          ].map((preset) {
-                            final isSelected = _datePreset == preset;
-                            return ChoiceChip(
-                              label: Text(preset),
-                              selected: isSelected,
-                              onSelected: (selected) {
-                                if (selected) {
-                                  AppHaptics.selectionClick(context);
-                                  _applyDatePreset(preset);
-                                }
-                              },
-                            );
-                          }),
-                          ActionChip(
-                            avatar: Icon(
-                              Icons.calendar_today_rounded,
-                              size: 14,
-                              color: _datePreset == 'Custom'
-                                  ? colorScheme.primary
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                            label: Text(
-                              _datePreset == 'Custom' &&
-                                      _startDate != null &&
-                                      _endDate != null
-                                  ? '${_shortDateFormat.format(_startDate!)} - ${_shortDateFormat.format(_endDate!)}'
-                                  : 'Custom Range...',
-                            ),
-                            side: _datePreset == 'Custom'
-                                ? BorderSide(
-                                    color: colorScheme.primary,
-                                    width: 1.5,
-                                  )
-                                : null,
-                            onPressed: _selectCustomDateRange,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-
                       // Transaction Type Section
                       _buildSectionHeader('TRANSACTION TYPE'),
                       SegmentedButton<String?>(
+                        showSelectedIcon: false,
                         segments: const [
                           ButtonSegment(value: null, label: Text('All')),
                           ButtonSegment(
                             value: 'expense',
-                            label: Text('Expenses'),
+                            label: Text('Expense'),
                           ),
                           ButtonSegment(value: 'income', label: Text('Income')),
                           ButtonSegment(value: 'split', label: Text('Split')),
@@ -470,40 +441,47 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                             _selectedCategories.clear();
                           });
                         },
+                        style: SegmentedButton.styleFrom(
+                          selectedBackgroundColor: typeAccent.withValues(
+                            alpha: isDark ? 0.22 : 0.14,
+                          ),
+                          selectedForegroundColor: typeAccent,
+                          side: BorderSide(color: semantics.cardBorder),
+                        ),
                       ),
                       const SizedBox(height: 18),
 
                       // Payment Method Section
                       _buildSectionHeader('PAYMENT METHOD'),
-                      Row(
-                        children: [
-                          _buildFilterPill(
-                            label: 'All Methods',
-                            isSelected: _selectedPaymentMethod == null,
-                            onTap: () {
-                              AppHaptics.selectionClick(context);
-                              setState(() => _selectedPaymentMethod = null);
-                            },
+                      SegmentedButton<String?>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: null, label: Text('All')),
+                          ButtonSegment(
+                            value: 'upi',
+                            label: Text('UPI'),
+                            icon: Icon(Icons.qr_code_2_rounded, size: 18),
                           ),
-                          const SizedBox(width: 8),
-                          _buildFilterPill(
-                            label: 'UPI',
-                            isSelected: _selectedPaymentMethod == 'upi',
-                            onTap: () {
-                              AppHaptics.selectionClick(context);
-                              setState(() => _selectedPaymentMethod = 'upi');
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          _buildFilterPill(
-                            label: 'Cash',
-                            isSelected: _selectedPaymentMethod == 'cash',
-                            onTap: () {
-                              AppHaptics.selectionClick(context);
-                              setState(() => _selectedPaymentMethod = 'cash');
-                            },
+                          ButtonSegment(
+                            value: 'cash',
+                            label: Text('Cash'),
+                            icon: Icon(Icons.payments_outlined, size: 18),
                           ),
                         ],
+                        selected: {_selectedPaymentMethod},
+                        onSelectionChanged: (Set<String?> newSelection) {
+                          AppHaptics.selectionClick(context);
+                          setState(() {
+                            _selectedPaymentMethod = newSelection.first;
+                          });
+                        },
+                        style: SegmentedButton.styleFrom(
+                          selectedBackgroundColor: methodAccent.withValues(
+                            alpha: isDark ? 0.22 : 0.14,
+                          ),
+                          selectedForegroundColor: methodAccent,
+                          side: BorderSide(color: semantics.cardBorder),
+                        ),
                       ),
                       const SizedBox(height: 18),
 
@@ -511,48 +489,142 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildSectionHeader('CATEGORIES'),
+                          _buildSectionHeader('CATEGORY'),
                           if (_selectedCategories.isNotEmpty)
                             GestureDetector(
                               onTap: () {
                                 AppHaptics.selectionClick(context);
                                 setState(() => _selectedCategories.clear());
                               },
-                              child: Text(
-                                'Clear selection',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  'Clear (${_selectedCategories.length})',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ),
                         ],
                       ),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: availableCategories.map((cat) {
-                          final isSelected = _selectedCategories.contains(cat);
-                          return FilterChip(
-                            label: Text(
-                              cat,
-                              style: const TextStyle(fontSize: 12),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        child: Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: const Text('All'),
+                                visualDensity: VisualDensity.compact,
+                                selected: _selectedCategories.isEmpty,
+                                selectedColor: colorScheme.primary.withValues(
+                                  alpha: 0.15,
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: _selectedCategories.isEmpty
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  color: _selectedCategories.isEmpty
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurfaceVariant,
+                                ),
+                                onSelected: (_) {
+                                  AppHaptics.selectionClick(context);
+                                  setState(() => _selectedCategories.clear());
+                                },
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(100),
+                                ),
+                                showCheckmark: false,
+                              ),
                             ),
-                            selected: isSelected,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (selected) {
-                              AppHaptics.selectionClick(context);
-                              setState(() {
-                                if (selected) {
-                                  _selectedCategories.add(cat);
-                                } else {
-                                  _selectedCategories.remove(cat);
-                                }
-                              });
-                            },
-                          );
-                        }).toList(),
+                            ...availableCategories.map((cat) {
+                              final isSelected = _selectedCategories.contains(
+                                cat,
+                              );
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(cat),
+                                  visualDensity: VisualDensity.compact,
+                                  selected: isSelected,
+                                  selectedColor: colorScheme.primary.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  labelStyle: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: isSelected
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
+                                    color: isSelected
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurfaceVariant,
+                                  ),
+                                  onSelected: (selected) {
+                                    AppHaptics.selectionClick(context);
+                                    setState(() {
+                                      if (selected) {
+                                        _selectedCategories.add(cat);
+                                      } else {
+                                        _selectedCategories.remove(cat);
+                                      }
+                                    });
+                                  },
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(100),
+                                  ),
+                                  showCheckmark: false,
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+
+                      // Date Range Section (same UI & position as Filter Transactions)
+                      _buildSectionHeader('DATE RANGE'),
+                      DateRangeSelector(
+                        startDate: _startDate,
+                        endDate: _endDate,
+                        onRangeChanged: (start, end) {
+                          setState(() {
+                            _datePreset = 'Custom';
+                            _startDate = start;
+                            _endDate = end;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          buildDateRangePickerField(
+                            context: context,
+                            label: 'Start Date',
+                            selectedDate: _startDate,
+                            onTap: _selectCustomDateRange,
+                            onClear: () => setState(() {
+                              _startDate = null;
+                              _datePreset = 'Custom';
+                            }),
+                          ),
+                          const SizedBox(width: 12),
+                          buildDateRangePickerField(
+                            context: context,
+                            label: 'End Date',
+                            selectedDate: _endDate,
+                            onTap: _selectCustomDateRange,
+                            onClear: () => setState(() {
+                              _endDate = null;
+                              _datePreset = 'Custom';
+                            }),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 24),
                     ],
@@ -675,18 +747,6 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
           color: Theme.of(context).colorScheme.primary,
         ),
       ),
-    );
-  }
-
-  Widget _buildFilterPill({
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => onTap(),
     );
   }
 

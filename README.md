@@ -12,7 +12,7 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 - **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add cloud-synced custom friends (with automatic one-time migration of legacy local friends), hide/unhide friends, swipe to settle/un-settle splits, and settle up balances.
 - **Analytics & Charts**: Interactive category breakdowns and cash flow charts with customizable date ranges, synchronized with your personal and split expenses.
 - **Custom Categories**: Create, edit, delete, and reorder income and expense categories.
-- **PDF Statement Export**: Export filtered transaction statements as PDFs to view, share, or save locally.
+- **PDF Statement Export**: Export filtered transaction statements as PDFs (defaulting to the last 7 days) using the same Material 3 filter sheet layout as **Filter Transactions**, to view, share, or save locally.
 - **Theming & Preferences**: Light, dark, and system themes, Material 3 dynamic colors on Android, and configurable haptic feedback.
 
 ---

@@ -62,6 +62,7 @@ class _ManageCategoriesPageState extends State<ManageCategoriesPage> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           title: const Text(
             'Manage Categories',

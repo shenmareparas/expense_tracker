@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/app_tokens.dart';
 import '../../../utils/haptics.dart';
 
 import 'package:provider/provider.dart';
@@ -29,10 +30,31 @@ void showFilterBottomSheet(
       return StatefulBuilder(
         builder: (context, setState) {
           final theme = Theme.of(context);
+          final colorScheme = theme.colorScheme;
+          final semantics = AppSemanticColors.of(context);
+          final isDark = theme.brightness == Brightness.dark;
           final categoryViewModel = Provider.of<CategoryViewModel>(
             context,
             listen: false,
           );
+
+          final typeAccent = switch (selectedType) {
+            'income' => semantics.income,
+            'expense' => semantics.expense,
+            'split' => Colors.orange,
+            _ => colorScheme.primary,
+          };
+          final methodAccent = switch (selectedPaymentMethod) {
+            'upi' => semantics.upi,
+            'cash' => semantics.cash,
+            _ => colorScheme.primary,
+          };
+
+          final activeFilterCount =
+              (selectedType != null ? 1 : 0) +
+              (selectedPaymentMethod != null ? 1 : 0) +
+              selectedCategories.length +
+              (selectedStartDate != null || selectedEndDate != null ? 1 : 0);
 
           // Get categories list depending on the selected transaction type
           List<String> displayCategories;
@@ -82,25 +104,57 @@ void showFilterBottomSheet(
                       ),
                     ),
 
-                    // Header with Title and Close Button
+                    // Header with Icon, Title, Active Count, and Close Button
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 4,
+                      ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Filter Transactions',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onSurface,
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.tune_rounded,
+                              color: colorScheme.onPrimaryContainer,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Filter Transactions',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 18,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  activeFilterCount == 0
+                                      ? 'No active filters'
+                                      : '$activeFilterCount ${activeFilterCount == 1 ? 'filter' : 'filters'} selected',
+                                  style: TextStyle(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           IconButton(
                             onPressed: () => Navigator.pop(context),
                             icon: const Icon(Icons.close_rounded),
                             style: IconButton.styleFrom(
-                              backgroundColor: theme
-                                  .colorScheme
+                              backgroundColor: colorScheme
                                   .surfaceContainerHighest
                                   .withValues(alpha: 0.5),
                               padding: const EdgeInsets.all(8),
@@ -109,7 +163,7 @@ void showFilterBottomSheet(
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const Divider(height: 20),
 
                     Flexible(
                       child: SingleChildScrollView(
@@ -121,186 +175,130 @@ void showFilterBottomSheet(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             // Type Label
-                            Text(
-                              'Transaction Type',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                            _buildFilterSectionHeader(
+                              context,
+                              'TRANSACTION TYPE',
                             ),
-                            const SizedBox(height: 10),
 
-                            // Customized Choice Chips
-                            Row(
-                              children: [
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'All',
-                                  isSelected: selectedType == null,
-                                  selectedColor: theme.colorScheme.primary
-                                      .withValues(alpha: 0.15),
-                                  textColor: theme.colorScheme.primary,
-                                  borderColor: theme.colorScheme.primary
-                                      .withValues(alpha: 0.5),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedType = null;
-                                    });
-                                  },
+                            // SegmentedButton matching AddTransactionPage
+                            SegmentedButton<String?>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment(value: null, label: Text('All')),
+                                ButtonSegment(
+                                  value: 'expense',
+                                  label: Text('Expense'),
                                 ),
-                                const SizedBox(width: 8),
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'Income',
-                                  isSelected: selectedType == 'income',
-                                  selectedColor: Colors.green.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  textColor: Colors.green.shade700,
-                                  borderColor: Colors.green.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedType = 'income';
-                                    });
-                                  },
+                                ButtonSegment(
+                                  value: 'income',
+                                  label: Text('Income'),
                                 ),
-                                const SizedBox(width: 8),
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'Expense',
-                                  isSelected: selectedType == 'expense',
-                                  selectedColor: Colors.red.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  textColor: Colors.red.shade700,
-                                  borderColor: Colors.red.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedType = 'expense';
-                                    });
-                                  },
-                                ),
-                                const SizedBox(width: 8),
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'Split',
-                                  isSelected: selectedType == 'split',
-                                  selectedColor: Colors.orange.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  textColor: theme.brightness == Brightness.dark
-                                      ? Colors.orange.shade300
-                                      : Colors.orange.shade800,
-                                  borderColor: Colors.orange.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedType = 'split';
-                                    });
-                                  },
+                                ButtonSegment(
+                                  value: 'split',
+                                  label: Text('Split'),
                                 ),
                               ],
+                              selected: {selectedType},
+                              onSelectionChanged: (Set<String?> newSelection) {
+                                AppHaptics.selectionClick(context);
+                                setState(() {
+                                  selectedType = newSelection.first;
+                                });
+                              },
+                              style: SegmentedButton.styleFrom(
+                                selectedBackgroundColor: typeAccent.withValues(
+                                  alpha: isDark ? 0.22 : 0.14,
+                                ),
+                                selectedForegroundColor: typeAccent,
+                                side: BorderSide(color: semantics.cardBorder),
+                              ),
                             ),
                             const SizedBox(height: 20),
 
                             // Payment Method Filter
-                            Text(
-                              'Payment Method',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                            _buildFilterSectionHeader(
+                              context,
+                              'PAYMENT METHOD',
                             ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'All',
-                                  isSelected: selectedPaymentMethod == null,
-                                  selectedColor: theme.colorScheme.primary
-                                      .withValues(alpha: 0.15),
-                                  textColor: theme.colorScheme.primary,
-                                  borderColor: theme.colorScheme.primary
-                                      .withValues(alpha: 0.5),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedPaymentMethod = null;
-                                    });
-                                  },
+                            SegmentedButton<String?>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment(value: null, label: Text('All')),
+                                ButtonSegment(
+                                  value: 'upi',
+                                  label: Text('UPI'),
+                                  icon: Icon(Icons.qr_code_2_rounded, size: 18),
                                 ),
-                                const SizedBox(width: 8),
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'UPI',
-                                  isSelected: selectedPaymentMethod == 'upi',
-                                  selectedColor: Colors.blue.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  textColor: Colors.blue.shade700,
-                                  borderColor: Colors.blue.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedPaymentMethod = 'upi';
-                                    });
-                                  },
-                                ),
-                                const SizedBox(width: 8),
-                                _buildTypeChip(
-                                  context: context,
-                                  label: 'Cash',
-                                  isSelected: selectedPaymentMethod == 'cash',
-                                  selectedColor: Colors.amber.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  textColor: Colors.amber.shade800,
-                                  borderColor: Colors.amber.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      selectedPaymentMethod = 'cash';
-                                    });
-                                  },
+                                ButtonSegment(
+                                  value: 'cash',
+                                  label: Text('Cash'),
+                                  icon: Icon(Icons.payments_outlined, size: 18),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 24),
-
-                            // Category Filter (Always Visible)
-                            Text(
-                              'Category',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
+                              selected: {selectedPaymentMethod},
+                              onSelectionChanged: (Set<String?> newSelection) {
+                                AppHaptics.selectionClick(context);
+                                setState(() {
+                                  selectedPaymentMethod = newSelection.first;
+                                });
+                              },
+                              style: SegmentedButton.styleFrom(
+                                selectedBackgroundColor: methodAccent
+                                    .withValues(alpha: isDark ? 0.22 : 0.14),
+                                selectedForegroundColor: methodAccent,
+                                side: BorderSide(color: semantics.cardBorder),
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 22),
+
+                            // Category Filter
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                _buildFilterSectionHeader(context, 'CATEGORY'),
+                                if (selectedCategories.isNotEmpty)
+                                  GestureDetector(
+                                    onTap: () {
+                                      AppHaptics.selectionClick(context);
+                                      setState(() {
+                                        selectedCategories.clear();
+                                      });
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        'Clear (${selectedCategories.length})',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: colorScheme.primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                             SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               physics: const BouncingScrollPhysics(),
                               child: Row(
                                 children: [
                                   Padding(
-                                    padding: const EdgeInsets.only(right: 8.0),
+                                    padding: const EdgeInsets.only(right: 8),
                                     child: ChoiceChip(
-                                      label: const Text('All Categories'),
+                                      label: const Text('All'),
+                                      visualDensity: VisualDensity.compact,
                                       selected: selectedCategories.isEmpty,
-                                      selectedColor: theme.colorScheme.primary
+                                      selectedColor: colorScheme.primary
                                           .withValues(alpha: 0.15),
                                       labelStyle: TextStyle(
+                                        fontSize: 13,
                                         fontWeight: selectedCategories.isEmpty
                                             ? FontWeight.bold
                                             : FontWeight.normal,
                                         color: selectedCategories.isEmpty
-                                            ? theme.colorScheme.primary
-                                            : theme
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
+                                            ? colorScheme.primary
+                                            : colorScheme.onSurfaceVariant,
                                       ),
                                       onSelected: (selected) {
                                         AppHaptics.selectionClick(context);
@@ -320,23 +318,21 @@ void showFilterBottomSheet(
                                     final isSelected = selectedCategories
                                         .contains(category);
                                     return Padding(
-                                      padding: const EdgeInsets.only(
-                                        right: 8.0,
-                                      ),
+                                      padding: const EdgeInsets.only(right: 8),
                                       child: ChoiceChip(
                                         label: Text(category),
+                                        visualDensity: VisualDensity.compact,
                                         selected: isSelected,
-                                        selectedColor: theme.colorScheme.primary
+                                        selectedColor: colorScheme.primary
                                             .withValues(alpha: 0.15),
                                         labelStyle: TextStyle(
+                                          fontSize: 13,
                                           fontWeight: isSelected
                                               ? FontWeight.bold
                                               : FontWeight.normal,
                                           color: isSelected
-                                              ? theme.colorScheme.primary
-                                              : theme
-                                                    .colorScheme
-                                                    .onSurfaceVariant,
+                                              ? colorScheme.primary
+                                              : colorScheme.onSurfaceVariant,
                                         ),
                                         onSelected: (selected) {
                                           AppHaptics.selectionClick(context);
@@ -362,19 +358,13 @@ void showFilterBottomSheet(
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 22),
 
                             // Date Range Label
-                            Text(
-                              'Date Range',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
+                            _buildFilterSectionHeader(context, 'DATE RANGE'),
 
                             // Quick Date Range Presets using sliding Period Selector
-                            _DateRangeSelector(
+                            DateRangeSelector(
                               startDate: selectedStartDate,
                               endDate: selectedEndDate,
                               onRangeChanged: (start, end) {
@@ -389,7 +379,7 @@ void showFilterBottomSheet(
                             // Date Fields Row
                             Row(
                               children: [
-                                _buildDatePickerField(
+                                buildDateRangePickerField(
                                   context: context,
                                   label: 'Start Date',
                                   selectedDate: selectedStartDate,
@@ -451,7 +441,7 @@ void showFilterBottomSheet(
                                   },
                                 ),
                                 const SizedBox(width: 12),
-                                _buildDatePickerField(
+                                buildDateRangePickerField(
                                   context: context,
                                   label: 'End Date',
                                   selectedDate: selectedEndDate,
@@ -620,53 +610,22 @@ void showFilterBottomSheet(
   );
 }
 
-Widget _buildTypeChip({
-  required BuildContext context,
-  required String label,
-  required bool isSelected,
-  required Color selectedColor,
-  required Color textColor,
-  required Color borderColor,
-  required VoidCallback onTap,
-}) {
-  final theme = Theme.of(context);
-  return Expanded(
-    child: InkWell(
-      onTap: () {
-        AppHaptics.selectionClick(context);
-        onTap();
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected ? selectedColor : theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? borderColor
-                : theme.colorScheme.outline.withValues(alpha: 0.15),
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            color: isSelected ? textColor : theme.colorScheme.onSurfaceVariant,
-            fontSize: 13,
-          ),
-        ),
+Widget _buildFilterSectionHeader(BuildContext context, String title) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      title,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 0.8,
+        color: Theme.of(context).colorScheme.primary,
       ),
     ),
   );
 }
 
-Widget _buildDatePickerField({
+Widget buildDateRangePickerField({
   required BuildContext context,
   required String label,
   required DateTime? selectedDate,
@@ -674,22 +633,14 @@ Widget _buildDatePickerField({
   required VoidCallback onClear,
 }) {
   final theme = Theme.of(context);
-  final isDark = theme.brightness == Brightness.dark;
   return Expanded(
     child: Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: theme.colorScheme.outline.withValues(alpha: 0.1),
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: InkWell(
         onTap: () {
@@ -771,10 +722,11 @@ Widget _buildDatePickerField({
 // taps a preset or picks a custom range.
 // ─────────────────────────────────────────────────────────────────────────────
 
-typedef _RangeCallback = void Function(DateTime? start, DateTime? end);
+typedef RangeCallback = void Function(DateTime? start, DateTime? end);
 
-class _DateRangeSelector extends StatefulWidget {
-  const _DateRangeSelector({
+class DateRangeSelector extends StatefulWidget {
+  const DateRangeSelector({
+    super.key,
     required this.startDate,
     required this.endDate,
     required this.onRangeChanged,
@@ -782,13 +734,13 @@ class _DateRangeSelector extends StatefulWidget {
 
   final DateTime? startDate;
   final DateTime? endDate;
-  final _RangeCallback onRangeChanged;
+  final RangeCallback onRangeChanged;
 
   @override
-  State<_DateRangeSelector> createState() => _DateRangeSelectorState();
+  State<DateRangeSelector> createState() => _DateRangeSelectorState();
 }
 
-class _DateRangeSelectorState extends State<_DateRangeSelector> {
+class _DateRangeSelectorState extends State<DateRangeSelector> {
   static const _periods = [
     {'id': '7days', 'label': '7 Days'},
     {'id': '30days', 'label': '30 Days'},
