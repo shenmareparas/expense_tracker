@@ -446,7 +446,7 @@ class SettingsPage extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Expense Tracker v1.0.1',
+              'Expense Tracker v1.1.0',
               style: TextStyle(fontSize: 11, color: semantics.mutedText),
             ),
           ],

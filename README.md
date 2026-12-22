@@ -2,6 +2,8 @@
 
 A personal finance and shared expense tracking app built with Flutter and Supabase, using Provider and an MVVM architecture.
 
+**Current version:** `1.1.0` (Settings footer and `pubspec.yaml`)
+
 ---
 
 ## Features

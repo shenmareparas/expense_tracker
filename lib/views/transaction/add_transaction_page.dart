@@ -428,7 +428,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                                         child: TextField(
                                           controller: _amountController,
                                           focusNode: _amountFocusNode,
-                                          autofocus: !isEditing,
+                                          autofocus: false,
                                           textInputAction: TextInputAction.done,
                                           textAlign: TextAlign.center,
                                           onSubmitted: (_) => _evaluateAmount(),

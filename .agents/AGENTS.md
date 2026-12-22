@@ -94,6 +94,8 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
   - Tapping a split transaction from the personal transactions list automatically navigates to `AddSplitPage` in edit mode for seamless management.
   - Both `AddSplitPage` and `AddTransactionPage` provide a top-bar Delete action with confirmation when editing existing records.
 - **Unified Screen AppBar Styling**: Clean solid AppBar backgrounds (matching `ThemeData.appBarTheme` and scaffold background) across `AddTransactionPage`, `AddSplitPage`, and `UserSplitDetailPage` without `extendBodyBehindAppBar` gradients.
+- **Amount Field Focus (`AddTransactionPage`)**: The amount `TextField` uses `autofocus: false` so opening the Add Transaction screen does not auto-open the keyboard; users tap the amount area (`_amountFocusNode.requestFocus()`) to enter an amount.
+- **App Version**: `pubspec.yaml` (`version: 1.1.0+3`) and `SettingsPage` (`'Expense Tracker v1.1.0'`) are kept in sync at `1.1.0`.
 
 ---
 
