@@ -366,9 +366,13 @@ class DatabaseService {
 
     try {
       final categories = await _execute(() async {
+        final userId = _supabase.auth.currentUser?.id;
+        if (userId == null) throw const UnauthenticatedException();
+
         final response = await _supabase
             .from('categories')
             .select(_categoryColumns)
+            .eq('user_id', userId)
             .order('order_index', ascending: true);
 
         return (response as List<dynamic>)
@@ -464,17 +468,11 @@ class DatabaseService {
     });
   }
 
-  /// Batch-updates [order_index] for the given categories in a single upsert.
-  /// Sends only {id, order_index} — the minimum required fields — to avoid
-  /// accidentally overwriting other columns.
+  /// Batch-updates [order_index] for the given categories atomically via RPC.
   Future<void> reorderCategories(List<CategoryModel> categories) async {
     return _executeMutation(() async {
-      final updates = <Map<String, dynamic>>[
-        for (int i = 0; i < categories.length; i++)
-          {'id': categories[i].id, 'order_index': i},
-      ];
-
-      await _supabase.from('categories').upsert(updates, onConflict: 'id');
+      final ids = [for (final c in categories) c.id];
+      await _supabase.rpc('reorder_categories', params: {'p_ids': ids});
       _invalidateCategoryCache();
     });
   }
@@ -512,12 +510,14 @@ class DatabaseService {
       return List.unmodifiable(_cachedProfiles!);
     }
 
-    if (_ongoingProfilesFetch != null) {
+    if (!forceRefresh && _ongoingProfilesFetch != null) {
       return _ongoingProfilesFetch!.future;
     }
 
-    final completer = Completer<List<ProfileModel>>();
-    _ongoingProfilesFetch = completer;
+    final completer = !forceRefresh ? Completer<List<ProfileModel>>() : null;
+    if (completer != null) {
+      _ongoingProfilesFetch = completer;
+    }
 
     try {
       final list = await _execute(() async {
@@ -539,13 +539,16 @@ class DatabaseService {
 
       _cachedProfiles = list;
       _profilesFetchedAt = DateTime.now();
-      completer.complete(list);
-      return list;
+      final result = List<ProfileModel>.unmodifiable(list);
+      completer?.complete(result);
+      return result;
     } catch (e) {
-      completer.completeError(e);
+      completer?.completeError(e);
       rethrow;
     } finally {
-      _ongoingProfilesFetch = null;
+      if (completer != null && _ongoingProfilesFetch == completer) {
+        _ongoingProfilesFetch = null;
+      }
     }
   }
 
@@ -683,12 +686,19 @@ class DatabaseService {
     });
   }
 
+  static const _splitExpenseColumns =
+      'id, payer_id, borrower_id, amount, total_amount, description, category, status, expense_date, created_at';
+
   Future<List<SplitExpenseModel>> _enrichSplitsWithProfiles(
     List<dynamic> rawRows,
   ) async {
-    final profileList = await getProfiles(forceRefresh: false);
-    final customFriends = await getCustomFriends(forceRefresh: false)
-        .catchError((_) => const <ProfileModel>[]);
+    final results = await Future.wait([
+      getProfiles(forceRefresh: false),
+      getCustomFriends(forceRefresh: false)
+          .catchError((_) => const <ProfileModel>[]),
+    ]);
+    final profileList = results[0];
+    final customFriends = results[1];
     final profilesMap = <String, Map<String, dynamic>>{
       for (final p in profileList) p.id: p.toJson(),
       for (final c in customFriends) c.id: c.toJson(),
@@ -720,12 +730,16 @@ class DatabaseService {
       return List.unmodifiable(_cachedSplitExpenses!);
     }
 
-    if (_ongoingSplitFetch != null) {
+    if (!forceRefresh && _ongoingSplitFetch != null) {
       return _ongoingSplitFetch!.future;
     }
 
-    final completer = Completer<List<SplitExpenseModel>>();
-    _ongoingSplitFetch = completer;
+    final completer = !forceRefresh
+        ? Completer<List<SplitExpenseModel>>()
+        : null;
+    if (completer != null) {
+      _ongoingSplitFetch = completer;
+    }
 
     try {
       final splits = await _execute(() async {
@@ -734,7 +748,7 @@ class DatabaseService {
 
         final response = await _supabase
             .from('split_expenses')
-            .select()
+            .select(_splitExpenseColumns)
             .or('payer_id.eq.$userId,borrower_id.eq.$userId')
             .order('expense_date', ascending: false);
 
@@ -743,13 +757,16 @@ class DatabaseService {
 
       _cachedSplitExpenses = splits;
       _splitExpensesFetchedAt = DateTime.now();
-      completer.complete(splits);
-      return splits;
+      final result = List<SplitExpenseModel>.unmodifiable(splits);
+      completer?.complete(result);
+      return result;
     } catch (e) {
-      completer.completeError(e);
+      completer?.completeError(e);
       rethrow;
     } finally {
-      _ongoingSplitFetch = null;
+      if (completer != null && _ongoingSplitFetch == completer) {
+        _ongoingSplitFetch = null;
+      }
     }
   }
 
@@ -793,10 +810,58 @@ class DatabaseService {
       final response = await _supabase
           .from('split_expenses')
           .insert(rows)
-          .select();
+          .select(_splitExpenseColumns);
 
       final list = await _enrichSplitsWithProfiles(response as List<dynamic>);
 
+      _invalidateSplitCache();
+      return list;
+    });
+  }
+
+  /// Atomically replaces a split group via the `replace_split_group` RPC,
+  /// preserving `'settled'` status for unchanged participant shares.
+  Future<List<SplitExpenseModel>> replaceSplitExpenseGroup({
+    required List<String> oldSplitIds,
+    required List<Map<String, dynamic>> borrowerSplits,
+    required double totalAmount,
+    required String description,
+    String category = 'General',
+    required DateTime expenseDate,
+    bool isPayer = true,
+    String? payerId,
+  }) async {
+    return _executeMutation(() async {
+      final currentUserId = _supabase.auth.currentUser?.id;
+      if (currentUserId == null) throw const UnauthenticatedException();
+
+      final actualPayerId = isPayer
+          ? currentUserId
+          : (payerId ?? currentUserId);
+
+      final rows = <Map<String, dynamic>>[];
+      for (final split in borrowerSplits) {
+        final bId = split['borrower_id'] as String;
+        final amount = (split['amount'] as num).toDouble();
+        if (bId == actualPayerId || amount <= 0) continue;
+        rows.add({
+          'payer_id': actualPayerId,
+          'borrower_id': bId,
+          'amount': amount,
+          'total_amount': totalAmount,
+          'description': description,
+          'category': category,
+          'status': 'pending',
+          'expense_date': expenseDate.toUtc().toIso8601String(),
+        });
+      }
+
+      final response = await _supabase.rpc(
+        'replace_split_group',
+        params: {'p_old_ids': oldSplitIds, 'p_rows': rows},
+      );
+
+      final list = await _enrichSplitsWithProfiles(response as List<dynamic>);
       _invalidateSplitCache();
       return list;
     });
@@ -835,25 +900,12 @@ class DatabaseService {
           })
           .eq('id', id)
           .or('payer_id.eq.$currentUserId,borrower_id.eq.$currentUserId')
-          .select()
+          .select(_splitExpenseColumns)
           .single();
 
-      // Reuse the cached profiles list to avoid a redundant round-trip.
-      final profileList = await getProfiles(forceRefresh: false);
-      final profilesMap = {for (final p in profileList) p.id: p.toJson()};
-
-      final map = Map<String, dynamic>.from(response);
-      final pId = map['payer_id'] as String?;
-      final bId = map['borrower_id'] as String?;
-      if (pId != null && profilesMap.containsKey(pId)) {
-        map['payer_profile'] = profilesMap[pId];
-      }
-      if (bId != null && profilesMap.containsKey(bId)) {
-        map['borrower_profile'] = profilesMap[bId];
-      }
-
+      final enriched = await _enrichSplitsWithProfiles([response]);
       _invalidateSplitCache();
-      return SplitExpenseModel.fromJson(map);
+      return enriched.first;
     });
   }
 

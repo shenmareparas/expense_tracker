@@ -194,6 +194,48 @@ class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
   static final DateFormat _axisDayFormat = DateFormat('d/M');
 
   int _touchedBarIndex = -1;
+  double _interval = 100;
+  double _yAxisMin = 0;
+  double _yAxisMax = 100;
+
+  @override
+  void initState() {
+    super.initState();
+    _recomputeBounds();
+  }
+
+  @override
+  void didUpdateWidget(covariant AnalyticsBarChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dailyData != widget.dailyData) {
+      _recomputeBounds();
+    }
+  }
+
+  void _recomputeBounds() {
+    if (widget.dailyData.isEmpty) {
+      _interval = 100;
+      _yAxisMin = 0;
+      _yAxisMax = 100;
+      return;
+    }
+    double rawMax = 0.0;
+    double rawMin = 0.0;
+    for (final e in widget.dailyData) {
+      if (e.value > rawMax) rawMax = e.value;
+      if (e.value < rawMin) rawMin = e.value;
+    }
+    final effectiveMax = rawMax <= 0 && rawMin >= 0 ? 100.0 : rawMax;
+    final range = effectiveMax - (rawMin < 0 ? rawMin : 0.0);
+    _interval = CurrencyFormatter.computeNiceInterval(
+      range > 0 ? range : 100,
+      targetTicks: 4,
+    );
+    _yAxisMax = effectiveMax > 0
+        ? (effectiveMax / _interval).ceil() * _interval
+        : 0.0;
+    _yAxisMin = rawMin < 0 ? (rawMin / _interval).floor() * _interval : 0.0;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -206,27 +248,9 @@ class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
 
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
-
-    final rawMax = widget.dailyData
-        .map((e) => e.value)
-        .fold(0.0, (prev, el) => el > prev ? el : prev);
-    final rawMin = widget.dailyData
-        .map((e) => e.value)
-        .fold(0.0, (prev, el) => el < prev ? el : prev);
-
-    final effectiveMax = rawMax <= 0 && rawMin >= 0 ? 100.0 : rawMax;
-    final range = effectiveMax - (rawMin < 0 ? rawMin : 0.0);
-    final interval = CurrencyFormatter.computeNiceInterval(
-      range > 0 ? range : 100,
-      targetTicks: 4,
-    );
-
-    final double yAxisMax = effectiveMax > 0
-        ? (effectiveMax / interval).ceil() * interval
-        : 0.0;
-    final double yAxisMin = rawMin < 0
-        ? (rawMin / interval).floor() * interval
-        : 0.0;
+    final interval = _interval;
+    final yAxisMax = _yAxisMax;
+    final yAxisMin = _yAxisMin;
 
     return SizedBox(
       height: 220,

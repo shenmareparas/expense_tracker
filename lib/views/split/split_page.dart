@@ -9,6 +9,7 @@ import '../../utils/haptics.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/empty_state_view.dart';
+import '../../widgets/expressive_refresh_indicator.dart';
 import '../../widgets/summary_hero_card.dart';
 import 'user_split_detail_page.dart';
 
@@ -126,12 +127,12 @@ class _SplitPageState extends State<SplitPage> {
 
         final showSearch = allVisible.length > 4 || _searchQuery.isNotEmpty;
 
-        return RefreshIndicator(
-          onRefresh: () async {
-            await splitVM.loadSplitExpenses(forceRefresh: true);
-            await splitVM.loadProfiles(forceRefresh: true);
-            await splitVM.loadHiddenFriends();
-          },
+        return ExpressiveRefreshIndicator(
+          onRefresh: () => Future.wait([
+            splitVM.loadSplitExpenses(forceRefresh: true),
+            splitVM.loadProfiles(forceRefresh: true),
+            splitVM.loadHiddenFriends(),
+          ]),
           child: ListView(
             controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
@@ -416,9 +417,8 @@ class _SplitPageState extends State<SplitPage> {
               final prefix = isSettledUp ? '' : (isOwed ? '+' : '-');
               return Text(
                 '$prefix$formatted',
-                style: TextStyle(
+                style: theme.textTheme.displaySmallEmphasized?.copyWith(
                   fontSize: 32,
-                  fontWeight: FontWeight.w800,
                   color: isSettledUp
                       ? theme.colorScheme.onSurface
                       : accentColor,

@@ -30,19 +30,19 @@ class AppDialogShell extends StatelessWidget {
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
       icon: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
+        width: 58,
+        height: 58,
+        decoration: ShapeDecoration(
+          color: color.withValues(alpha: 0.13),
+          shape: MaterialShapeBorder(shape: MaterialShapes.cookie9Sided),
         ),
+        alignment: Alignment.center,
         child: Icon(icon, color: color, size: 28),
       ),
       title: Text(
         title,
         textAlign: TextAlign.center,
-        style: theme.textTheme.titleLarge?.copyWith(
-          fontWeight: FontWeight.bold,
-        ),
+        style: theme.textTheme.titleLargeEmphasized,
       ),
       contentPadding: AppDialogTokens.contentPadding,
       content: SizedBox(width: double.maxFinite, child: content),

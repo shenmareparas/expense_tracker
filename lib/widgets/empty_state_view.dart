@@ -35,24 +35,24 @@ class EmptyStateView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 84,
-              height: 84,
-              decoration: BoxDecoration(
-                color: primary.withValues(alpha: 0.10),
-                shape: BoxShape.circle,
+              width: 88,
+              height: 88,
+              decoration: ShapeDecoration(
+                color: primary.withValues(alpha: 0.11),
+                shape: MaterialShapeBorder(shape: MaterialShapes.softBurst),
               ),
+              alignment: Alignment.center,
               child: Icon(
                 icon,
-                size: 40,
-                color: primary.withValues(alpha: 0.75),
+                size: 38,
+                color: primary.withValues(alpha: 0.85),
               ),
             ),
             const SizedBox(height: 20),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
+              style: theme.textTheme.titleMediumEmphasized?.copyWith(
                 fontSize: 18,
               ),
             ),

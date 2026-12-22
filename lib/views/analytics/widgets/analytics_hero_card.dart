@@ -141,15 +141,16 @@ class AnalyticsHeroCard extends StatelessWidget {
               builder: (context, value, _) {
                 return Text(
                   CurrencyFormatter.format(value),
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w800,
-                    color: selectedCardView == 'net' && balance.abs() < 0.005
-                        ? theme.colorScheme.onSurface
-                        : accentColor,
-                    letterSpacing: -0.8,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                  style: Theme.of(context).textTheme.displaySmallEmphasized
+                      ?.copyWith(
+                        fontSize: 34,
+                        color:
+                            selectedCardView == 'net' && balance.abs() < 0.005
+                            ? theme.colorScheme.onSurface
+                            : accentColor,
+                        letterSpacing: -0.8,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                 );
               },
             ),

@@ -184,12 +184,12 @@ class CategoryViewModel extends ChangeNotifier {
     try {
       await _databaseService.reorderCategories(items);
       await _fetchCategories(forceRefresh: true);
+      notifyListeners();
     } catch (e) {
       _errorMessage = 'Failed to reorder categories';
       try {
         await _fetchCategories(forceRefresh: true); // revert optimistic update
       } catch (_) {}
-    } finally {
       notifyListeners();
     }
   }

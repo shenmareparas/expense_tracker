@@ -2,7 +2,7 @@
 
 A personal finance and shared expense tracking app built with Flutter and Supabase, using Provider and an MVVM architecture.
 
-**Current version:** `1.1.0` (Settings footer and `pubspec.yaml`)
+**Current version:** `1.2.0` (Settings footer and `pubspec.yaml`)
 
 ---
 
@@ -15,7 +15,7 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 - **Analytics & Charts**: Interactive category breakdowns and cash flow charts with customizable date ranges, synchronized with your personal and split expenses.
 - **Custom Categories**: Create, edit, delete, and reorder income and expense categories.
 - **PDF Statement Export**: Export filtered transaction statements as PDFs (defaulting to the last 7 days) using the same Material 3 filter sheet layout as **Filter Transactions**, to view, share, or save locally.
-- **Theming & Preferences**: Light, dark, and system themes, Material 3 dynamic colors on Android, and configurable haptic feedback.
+- **Theming & Preferences**: Light, dark, and system themes using Material 3 Expressive (`material_ui` `^1.14.0`, `Typography.material2025`, `Springs`, `LoadingIndicator.contained` pull-to-refresh, and `MaterialShapes`), dynamic colors on Android, and configurable haptic feedback.
 
 ---
 
@@ -37,8 +37,8 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 
 ## Tech Stack
 
-- **Framework**: Flutter (Dart)
-- **Backend & Auth**: Supabase (`supabase_flutter`)
+- **Framework**: Flutter (Dart) with `material_ui` (`^1.14.0`, Material 3 Expressive)
+- **Backend & Auth**: Supabase (`supabase_flutter`, hardened RLS, CHECK constraints, and atomic Postgres RPCs)
 - **State Management**: Provider (MVVM + Service architecture)
 - **Charts**: `fl_chart`
 - **PDF Export**: `pdf`, `open_file`, `share_plus`
@@ -56,8 +56,8 @@ lib/
 ├── theme/       # Design tokens, spacing, radii, and semantic colors
 ├── viewmodels/  # State management and business logic
 ├── views/       # UI screens and page-specific widgets
-├── widgets/     # Reusable UI components (dialogs, swipe cards, pickers, toasts)
-└── utils/       # Formatting, math & split calculation, haptics, and exceptions
+├── widgets/     # Reusable UI components (dialogs, swipe cards, expressive refresh, form/filter controls, toasts)
+└── utils/       # Formatting, math, split calculation/text parsing, haptics, and exceptions
 ```
 
 ---

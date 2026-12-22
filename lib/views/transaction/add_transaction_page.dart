@@ -11,7 +11,7 @@ import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
 import '../../widgets/category_chip_picker.dart';
 import '../../widgets/confirm_dialog.dart';
-import '../../widgets/math_operations_bar.dart';
+import '../../widgets/form_primitives.dart';
 import '../../widgets/quick_date_time_row.dart';
 import '../split/add_split_page.dart';
 
@@ -43,7 +43,6 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       if (!_amountFocusNode.hasFocus) {
         _evaluateAmount();
       }
-      if (mounted) setState(() {});
     });
 
     if (widget.transaction != null) {
@@ -222,8 +221,11 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               transactionDate: transactionDateTime,
             );
 
-      if (success && widget.transaction != null && mounted) {
-        final splitVM = Provider.of<SplitViewModel>(context, listen: false);
+      if (success &&
+          widget.transaction != null &&
+          widget.transaction!.isPayerSplit &&
+          mounted) {
+        final splitVM = context.read<SplitViewModel>();
         final updatedTx = widget.transaction!.copyWith(
           amount: amount,
           type: _type,
@@ -382,118 +384,16 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                         const SizedBox(height: 20),
 
                         // Hero always-visible ₹ Amount Input
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _amountFocusNode.requestFocus(),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 18,
-                            ),
-                            decoration: BoxDecoration(
-                              color: accentColor.withValues(
-                                alpha: isDark ? 0.08 : 0.05,
-                              ),
-                              borderRadius: AppRadii.xlBorder,
-                              border: Border.all(
-                                color: _amountFocusNode.hasFocus
-                                    ? accentColor.withValues(alpha: 0.45)
-                                    : accentColor.withValues(alpha: 0.15),
-                                width: _amountFocusNode.hasFocus ? 1.6 : 1,
-                              ),
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      '₹',
-                                      style: TextStyle(
-                                        fontSize: 34,
-                                        fontWeight: FontWeight.w700,
-                                        color: accentColor.withValues(
-                                          alpha: 0.85,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    IntrinsicWidth(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          minWidth: 90,
-                                          maxWidth: 260,
-                                        ),
-                                        child: TextField(
-                                          controller: _amountController,
-                                          focusNode: _amountFocusNode,
-                                          autofocus: false,
-                                          textInputAction: TextInputAction.done,
-                                          textAlign: TextAlign.center,
-                                          onSubmitted: (_) => _evaluateAmount(),
-                                          onTapOutside: (_) {
-                                            _evaluateAmount();
-                                            FocusScope.of(context).unfocus();
-                                          },
-                                          onChanged: (_) => setState(() {}),
-                                          style: TextStyle(
-                                            fontSize: 42,
-                                            fontWeight: FontWeight.w800,
-                                            color: accentColor,
-                                            letterSpacing: -0.8,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                          decoration: InputDecoration(
-                                            hintText: '0',
-                                            hintStyle: TextStyle(
-                                              fontSize: 42,
-                                              fontWeight: FontWeight.w700,
-                                              color: accentColor.withValues(
-                                                alpha: 0.28,
-                                              ),
-                                            ),
-                                            border: InputBorder.none,
-                                            isDense: true,
-                                            contentPadding: EdgeInsets.zero,
-                                          ),
-                                          keyboardType:
-                                              const TextInputType.numberWithOptions(
-                                                decimal: true,
-                                              ),
-                                          inputFormatters: [
-                                            FilteringTextInputFormatter.allow(
-                                              RegExp(r'[0-9+\-*/÷×−().\s]'),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
-                          child: _amountFocusNode.hasFocus
-                              ? MathOperationsBar(
-                                  controller: _amountController,
-                                  focusNode: _amountFocusNode,
-                                  onOperationApplied: () {
-                                    if (mounted) setState(() {});
-                                  },
-                                )
-                              : const SizedBox.shrink(),
+                        HeroAmountInputCard(
+                          controller: _amountController,
+                          focusNode: _amountFocusNode,
+                          accentColor: accentColor,
+                          onEvaluate: _evaluateAmount,
                         ),
                         const SizedBox(height: 22),
 
                         // Description
-                        _buildSectionLabel('DESCRIPTION'),
+                        const FormSectionLabel('DESCRIPTION'),
                         TextField(
                           controller: _descriptionController,
                           maxLength: 200,
@@ -507,30 +407,12 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                               color: theme.colorScheme.primary,
                             ),
                             counterText: '',
-                            filled: true,
-                            fillColor: isDark
-                                ? Colors.white.withValues(alpha: 0.05)
-                                : theme.colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.4),
-                            border: OutlineInputBorder(
-                              borderRadius: AppRadii.mdBorder,
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: AppRadii.mdBorder,
-                              borderSide: BorderSide(
-                                color: theme.colorScheme.primary.withValues(
-                                  alpha: 0.5,
-                                ),
-                                width: 1.6,
-                              ),
-                            ),
                           ),
                         ),
                         const SizedBox(height: 22),
 
                         // Category chip picker
-                        _buildSectionLabel('CATEGORY'),
+                        const FormSectionLabel('CATEGORY'),
                         CategoryChipPicker(
                           categories: categories,
                           selectedCategory: _category,
@@ -540,7 +422,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                         const SizedBox(height: 22),
 
                         // Payment Method
-                        _buildSectionLabel('PAYMENT METHOD'),
+                        const FormSectionLabel('PAYMENT METHOD'),
                         SegmentedButton<String>(
                           segments: const [
                             ButtonSegment(
@@ -574,7 +456,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                         const SizedBox(height: 22),
 
                         // Quick Date & Time row
-                        _buildSectionLabel('DATE & TIME'),
+                        const FormSectionLabel('DATE & TIME'),
                         QuickDateTimeRow(
                           selectedDate: _selectedDate,
                           selectedTime: _selectedTime,
@@ -648,81 +530,25 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   ),
 
                   // Sticky Bottom Save Bar
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                    decoration: BoxDecoration(
-                      color: theme.scaffoldBackgroundColor,
-                      border: Border(
-                        top: BorderSide(color: semantics.cardBorder),
-                      ),
-                    ),
-                    child: SafeArea(
-                      top: false,
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 54,
-                        child: FilledButton.icon(
-                          onPressed: state.isSaving ? null : _saveTransaction,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: accentColor,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: AppRadii.lgBorder,
-                            ),
-                          ),
-                          icon: state.isSaving
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Icon(
-                                  isEditing
-                                      ? Icons.check_rounded
-                                      : Icons.add_task_rounded,
-                                  size: 22,
-                                ),
-                          label: Text(
-                            state.isSaving
-                                ? (isEditing ? 'Updating...' : 'Saving...')
-                                : (isEditing
-                                      ? 'Update Transaction'
-                                      : (isExpense
-                                            ? 'Save Expense'
-                                            : 'Save Income')),
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                  StickySubmitBar(
+                    onPressed: _saveTransaction,
+                    isSaving: state.isSaving,
+                    backgroundColor: accentColor,
+                    foregroundColor: Colors.white,
+                    icon: isEditing
+                        ? Icons.check_rounded
+                        : Icons.add_task_rounded,
+                    label: state.isSaving
+                        ? (isEditing ? 'Updating...' : 'Saving...')
+                        : (isEditing
+                              ? 'Update Transaction'
+                              : (isExpense ? 'Save Expense' : 'Save Income')),
                   ),
                 ],
               );
             },
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildSectionLabel(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.9,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
       ),
     );
   }

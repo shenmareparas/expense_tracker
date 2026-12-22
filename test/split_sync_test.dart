@@ -1002,8 +1002,10 @@ void main() {
       ];
 
       // -(30 + 180 + 0 + 50) = -260 (settlements excluded)
-      expect(viewModel.calculateNetAmountForTransactions(txs), closeTo(-260.0, 0.001));
+      expect(
+        viewModel.calculateNetAmountForTransactions(txs),
+        closeTo(-260.0, 0.001),
+      );
     });
   });
 }
-

@@ -245,14 +245,7 @@ class TransactionViewModel extends ChangeNotifier {
 
       // Optimistic insert: add the returned model to the list and re-sort.
       // This prevents the heavy full-refresh network call.
-      _transactions.add(newTransaction);
-      _transactions.sort(
-        (a, b) => b.transactionDate.compareTo(a.transactionDate),
-      );
-
-      _hasAnalyticsSnapshot = false;
-      _analyticsTransactions = [];
-      _recomputeFiltered();
+      insertCreatedTransaction(newTransaction);
       return true;
     } catch (e) {
       _errorMessage = _mapError(e);
@@ -261,6 +254,20 @@ class TransactionViewModel extends ChangeNotifier {
       _isSaving = false;
       notifyListeners();
     }
+  }
+
+  /// Inserts an already-persisted transaction into local state without a
+  /// redundant network round-trip.
+  void insertCreatedTransaction(TransactionModel transaction) {
+    if (_transactions.any((t) => t.id == transaction.id)) return;
+    _transactions.add(transaction);
+    _transactions.sort(
+      (a, b) => b.transactionDate.compareTo(a.transactionDate),
+    );
+    _hasAnalyticsSnapshot = false;
+    _analyticsTransactions = [];
+    _recomputeFiltered();
+    notifyListeners();
   }
 
   /// Duplicates [source] with the current timestamp and returns the newly
@@ -379,6 +386,13 @@ class TransactionViewModel extends ChangeNotifier {
         transactionDate: transactionDate,
       );
       _transactions[index] = updated;
+      if (backup.transactionDate != transactionDate) {
+        _transactions.sort(
+          (a, b) => b.transactionDate.compareTo(a.transactionDate),
+        );
+      }
+      _hasAnalyticsSnapshot = false;
+      _analyticsTransactions = [];
       _recomputeFiltered();
     }
     notifyListeners();
@@ -398,7 +412,15 @@ class TransactionViewModel extends ChangeNotifier {
       return true;
     } catch (e) {
       if (backup != null) {
-        _transactions[index] = backup;
+        final revertIndex = _transactions.indexWhere((t) => t.id == id);
+        if (revertIndex != -1) {
+          _transactions[revertIndex] = backup;
+          _transactions.sort(
+            (a, b) => b.transactionDate.compareTo(a.transactionDate),
+          );
+        }
+        _hasAnalyticsSnapshot = false;
+        _analyticsTransactions = [];
         _recomputeFiltered();
       }
       _errorMessage = _mapError(e);

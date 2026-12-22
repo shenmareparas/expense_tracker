@@ -85,78 +85,90 @@ class AnalyticsInsightsGrid extends StatelessWidget {
       fourthColor = semantics.upi;
     }
 
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(left: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
           child: Text(
             'Financial Insights',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            style: theme.textTheme.titleMediumEmphasized?.copyWith(
+              fontSize: 18,
+            ),
           ),
         ),
         const SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.38,
+        Row(
           children: [
-            _InsightCard(
-              title: selectedType == 'expense'
-                  ? 'Daily Spend Avg'
-                  : 'Daily Income Avg',
-              value: CurrencyFormatter.format(
-                averageDaily,
-                trimZeroDecimals: true,
+            Expanded(
+              child: _InsightCard(
+                title: selectedType == 'expense'
+                    ? 'Daily Spend Avg'
+                    : 'Daily Income Avg',
+                value: CurrencyFormatter.format(
+                  averageDaily,
+                  trimZeroDecimals: true,
+                ),
+                subtitle:
+                    'Across $positiveDays active ${positiveDays == 1 ? 'day' : 'days'}',
+                icon: Icons.calendar_today_rounded,
+                color: semantics.upi,
               ),
-              subtitle:
-                  'Across $positiveDays active ${positiveDays == 1 ? 'day' : 'days'}',
-              icon: Icons.calendar_today_rounded,
-              color: const Color(0xFF3B82F6),
             ),
-            _InsightCard(
-              title: 'Highest Day',
-              value: highestDay != null && highestDay.value > 0
-                  ? CurrencyFormatter.format(
-                      highestDay.value,
-                      trimZeroDecimals: true,
-                    )
-                  : '₹0',
-              subtitle: highestDay != null && highestDay.value > 0
-                  ? _shortDateFormat.format(highestDay.key)
-                  : 'No transactions',
-              icon: Icons.bolt_rounded,
-              color: semantics.warning,
+            const SizedBox(width: 12),
+            Expanded(
+              child: _InsightCard(
+                title: 'Highest Day',
+                value: highestDay != null && highestDay.value > 0
+                    ? CurrencyFormatter.format(
+                        highestDay.value,
+                        trimZeroDecimals: true,
+                      )
+                    : '₹0',
+                subtitle: highestDay != null && highestDay.value > 0
+                    ? _shortDateFormat.format(highestDay.key)
+                    : 'No transactions',
+                icon: Icons.bolt_rounded,
+                color: semantics.warning,
+              ),
             ),
-            _InsightCard(
-              title: selectedCategoryFilters.isEmpty
-                  ? 'Top Category'
-                  : 'Filtered',
-              value: selectedCategoryFilters.isEmpty
-                  ? (highestCategory?.key ?? 'None')
-                  : selectedCategoryFilters.length == 1
-                  ? selectedCategoryFilters.first
-                  : '${selectedCategoryFilters.length} Selected',
-              subtitle:
-                  selectedCategoryFilters.isEmpty &&
-                      highestCategory != null &&
-                      total > 0
-                  ? '${((highestCategory.value / total) * 100).toStringAsFixed(0)}% of total'
-                  : selectedCategoryFilters.isNotEmpty
-                  ? 'Drill-down active'
-                  : 'No entries',
-              icon: Icons.pie_chart_rounded,
-              color: const Color(0xFF6366F1),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _InsightCard(
+                title: selectedCategoryFilters.isEmpty
+                    ? 'Top Category'
+                    : 'Filtered',
+                value: selectedCategoryFilters.isEmpty
+                    ? (highestCategory?.key ?? 'None')
+                    : selectedCategoryFilters.length == 1
+                    ? selectedCategoryFilters.first
+                    : '${selectedCategoryFilters.length} Selected',
+                subtitle:
+                    selectedCategoryFilters.isEmpty &&
+                        highestCategory != null &&
+                        total > 0
+                    ? '${((highestCategory.value / total) * 100).toStringAsFixed(0)}% of total'
+                    : selectedCategoryFilters.isNotEmpty
+                    ? 'Drill-down active'
+                    : 'No entries',
+                icon: Icons.pie_chart_rounded,
+                color: theme.colorScheme.primary,
+              ),
             ),
-            _InsightCard(
-              title: fourthTitle,
-              value: fourthValue,
-              subtitle: fourthSubtitle,
-              icon: fourthIcon,
-              color: fourthColor,
+            const SizedBox(width: 12),
+            Expanded(
+              child: _InsightCard(
+                title: fourthTitle,
+                value: fourthValue,
+                subtitle: fourthSubtitle,
+                icon: fourthIcon,
+                color: fourthColor,
+              ),
             ),
           ],
         ),

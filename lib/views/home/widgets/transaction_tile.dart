@@ -6,7 +6,7 @@ import '../../../models/transaction.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/category_icons.dart';
 import '../../../utils/currency_formatter.dart';
-import '../../../viewmodels/split_viewmodel.dart';
+import '../../../utils/split_text.dart';
 
 /// Polished transaction row card with category icon, clean split display,
 /// payment method badge, and tabular Indian currency formatting.
@@ -32,33 +32,23 @@ class TransactionTile extends StatelessWidget {
     TransactionModel t, {
     SplitExpenseModel? borrowerSplit,
   }) {
-    final isBorrowerSplit = t.id.startsWith('split_borrower_');
+    final isBorrowerSplit = t.isBorrowerSplit;
     final raw = isBorrowerSplit
         ? (borrowerSplit?.description ?? t.description ?? '')
         : (t.description ?? '');
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return t.category;
 
-    if (isBorrowerSplit || trimmed.toLowerCase().startsWith('split:')) {
-      final extracted = SplitViewModel.extractSplitDescription(trimmed);
+    if (isBorrowerSplit || SplitText.isExplicitSplitDescription(trimmed)) {
+      final extracted = SplitText.extractDescription(trimmed);
       if (extracted.isNotEmpty) return extracted;
     }
     return trimmed;
   }
 
   /// Extracts partner names from `Split: Desc (Alice, Bob)` when present.
-  static String? extractPartnerLabel(String? rawDescription) {
-    if (rawDescription == null) return null;
-    final trimmed = rawDescription.trim();
-    if (!trimmed.toLowerCase().startsWith('split:')) return null;
-    final start = trimmed.lastIndexOf('(');
-    final end = trimmed.lastIndexOf(')');
-    if (start != -1 && end > start + 1) {
-      final inner = trimmed.substring(start + 1, end).trim();
-      return inner.isNotEmpty ? inner : null;
-    }
-    return null;
-  }
+  static String? extractPartnerLabel(String? rawDescription) =>
+      SplitText.extractPartnerLabel(rawDescription);
 
   @override
   Widget build(BuildContext context) {
@@ -68,13 +58,9 @@ class TransactionTile extends StatelessWidget {
 
     final t = transaction;
     final isIncome = t.type == 'income';
-    final isBorrowerSplit = t.id.startsWith('split_borrower_');
-    final isPayerSplit =
-        !isBorrowerSplit &&
-        ((t.description != null &&
-                t.description!.toLowerCase().startsWith('split:')) ||
-            t.paymentMethod == 'split');
-    final isSplit = isBorrowerSplit || isPayerSplit;
+    final isBorrowerSplit = t.isBorrowerSplit;
+    final isPayerSplit = t.isPayerSplit;
+    final isSplit = t.isSplit;
     final isSettled = isBorrowerSplit && borrowerSplit?.status == 'settled';
 
     final categoryVisual = CategoryIcons.forCategory(
@@ -168,20 +154,14 @@ class TransactionTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            subtitleText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      subtitleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
                     ),
                     const SizedBox(height: 5),
                     Row(

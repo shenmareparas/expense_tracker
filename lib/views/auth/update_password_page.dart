@@ -33,7 +33,7 @@ class _UpdatePasswordPageState extends State<UpdatePasswordPage> {
     FocusManager.instance.primaryFocus?.unfocus();
     AppHaptics.mediumImpact(context);
 
-    final authViewModel = Provider.of<AuthViewModel>(context, listen: false);
+    final authViewModel = context.read<AuthViewModel>();
     final success = await authViewModel.updatePassword(
       _passwordController.text,
     );
@@ -53,14 +53,13 @@ class _UpdatePasswordPageState extends State<UpdatePasswordPage> {
 
   Future<void> _cancel() async {
     AppHaptics.lightImpact(context);
-    await Provider.of<AuthViewModel>(context, listen: false).signOut();
+    await context.read<AuthViewModel>().signOut();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final primary = theme.colorScheme.primary;
 
     return AuthCardShell(
@@ -101,16 +100,6 @@ class _UpdatePasswordPageState extends State<UpdatePasswordPage> {
                   onPressed: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
                 ),
-                filled: true,
-                fillColor: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.4,
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: AppRadii.mdBorder,
-                  borderSide: BorderSide.none,
-                ),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 16,
@@ -147,16 +136,6 @@ class _UpdatePasswordPageState extends State<UpdatePasswordPage> {
                   onPressed: () => setState(
                     () => _obscureConfirmPassword = !_obscureConfirmPassword,
                   ),
-                ),
-                filled: true,
-                fillColor: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.4,
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: AppRadii.mdBorder,
-                  borderSide: BorderSide.none,
                 ),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 18,

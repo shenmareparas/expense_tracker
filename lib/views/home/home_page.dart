@@ -37,20 +37,17 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final transactionVM = Provider.of<TransactionViewModel>(
-        context,
-        listen: false,
-      );
+      final transactionVM = context.read<TransactionViewModel>();
       if (transactionVM.transactions.isEmpty) {
         transactionVM.loadTransactions();
       }
 
-      final categoryVM = Provider.of<CategoryViewModel>(context, listen: false);
+      final categoryVM = context.read<CategoryViewModel>();
       if (categoryVM.categories.isEmpty) {
         categoryVM.loadCategories();
       }
 
-      final splitVM = Provider.of<SplitViewModel>(context, listen: false);
+      final splitVM = context.read<SplitViewModel>();
       if (splitVM.splitExpenses.isEmpty) {
         splitVM.loadSplitExpenses();
       }
@@ -142,10 +139,7 @@ class _HomePageState extends State<HomePage> {
                           _searchController.clear();
                           _isSearching = false;
                         });
-                        Provider.of<TransactionViewModel>(
-                          context,
-                          listen: false,
-                        ).setSearchQuery('');
+                        context.read<TransactionViewModel>().setSearchQuery('');
                       },
                     )
                   : IconButton(
@@ -167,12 +161,12 @@ class _HomePageState extends State<HomePage> {
                 decoration: const InputDecoration(
                   hintText: 'Search description, category, or amount...',
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
                 ),
                 onChanged: (value) {
-                  Provider.of<TransactionViewModel>(
-                    context,
-                    listen: false,
-                  ).setSearchQuery(value);
+                  context.read<TransactionViewModel>().setSearchQuery(value);
                 },
               )
             : GestureDetector(
@@ -180,7 +174,7 @@ class _HomePageState extends State<HomePage> {
                 onTap: _scrollToTop,
                 child: Text(
                   _appBarTitle,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleLargeEmphasized,
                 ),
               ),
         actions: [
@@ -190,18 +184,13 @@ class _HomePageState extends State<HomePage> {
               tooltip: 'Clear search',
               onPressed: () {
                 _searchController.clear();
-                Provider.of<TransactionViewModel>(
-                  context,
-                  listen: false,
-                ).setSearchQuery('');
+                context.read<TransactionViewModel>().setSearchQuery('');
               },
             )
           else if (_selectedIndex == 0) ...[
-            Consumer<TransactionViewModel>(
-              builder: (context, viewModel, child) {
-                final hasFilters = ActiveFilterChipsBar.hasActiveFilters(
-                  viewModel,
-                );
+            Selector<TransactionViewModel, bool>(
+              selector: (_, vm) => ActiveFilterChipsBar.hasActiveFilters(vm),
+              builder: (context, hasFilters, _) {
                 return IconButton(
                   tooltip: 'Filter transactions',
                   icon: Badge(
@@ -214,7 +203,10 @@ class _HomePageState extends State<HomePage> {
                   ),
                   onPressed: () {
                     AppHaptics.selectionClick(context);
-                    showFilterBottomSheet(context, viewModel);
+                    showFilterBottomSheet(
+                      context,
+                      context.read<TransactionViewModel>(),
+                    );
                   },
                 );
               },

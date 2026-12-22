@@ -87,13 +87,15 @@ class AuthCardShell extends StatelessWidget {
                     children: [
                       Center(
                         child: Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
+                          width: 78,
+                          height: 78,
+                          decoration: ShapeDecoration(
                             color: primary.withValues(
                               alpha: isDark ? 0.16 : 0.10,
                             ),
-                            borderRadius: AppRadii.xlBorder,
+                            shape: MaterialShapeBorder(
+                              shape: MaterialShapes.cookie9Sided,
+                            ),
                           ),
                           alignment: Alignment.center,
                           child: icon,
@@ -103,10 +105,8 @@ class AuthCardShell extends StatelessWidget {
                       Text(
                         title,
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
-                        ),
+                        style: theme.textTheme.headlineSmallEmphasized
+                            ?.copyWith(letterSpacing: -0.4),
                       ),
                       const SizedBox(height: 6),
                       Text(

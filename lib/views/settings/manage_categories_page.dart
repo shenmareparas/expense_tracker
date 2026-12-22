@@ -22,7 +22,11 @@ class _ManageCategoriesPageState extends State<ManageCategoriesPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<CategoryViewModel>(context, listen: false).loadCategories();
+      if (!mounted) return;
+      final vm = context.read<CategoryViewModel>();
+      if (vm.categories.isEmpty) {
+        vm.loadCategories();
+      }
     });
   }
 

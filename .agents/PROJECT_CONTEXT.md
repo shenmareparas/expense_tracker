@@ -19,7 +19,7 @@ The Expense Tracker is a Flutter mobile application designed for personal financ
   - Hide / Unhide friend option with `SharedPreferences` persistence and low-profile expand/collapse toggle at the bottom of the split list.
   - Excludes hidden friends from the `AddSplitPage` partner selection.
   - Interactive multi-select friend picker bottom sheet with search, checkmark indicators, and batch toggles.
-  - Responsive keyboard handling across all bottom sheets (`_showChooseSplitOptionsSheet`, `_showAddPartnerSheet`, `_showChoosePayerSheet`) with pinned headers/actions, dynamic max height constraints, view insets padding, and flexible scrollable bodies (`Flexible` + `SingleChildScrollView`) preventing `RenderFlex` overflows.
+  - Responsive keyboard handling across bottom sheets (`SplitOptionsSheet`, `SplitPartnerPickerSheet`, `SplitPayerPickerSheet`) with pinned headers/actions and flexible scrollable bodies. `SplitPartnerPickerSheet` uses a lazy `CustomScrollView` + `SliverList.separated`, keeps its **Done** button anchored at the bottom behind the keyboard, and adds keyboard bottom inset as a trailing sliver only when `ModalRoute.of(context)?.isCurrent ?? true`.
   - Six split modes with live calculation & validation pills: `equally` (`=`), `youOweFull`, `partnerOwesFull`, `exactAmounts` (`1.23`), `percentages` (`%`), and `shares` (`===`). Exact amounts and percentage text fields include `scrollPadding` and `TextInputAction.next` for keyboard visibility.
   - Edit existing split expenses with full multi-person group resolution (`_initialSisterSplitIds`, `settled` status preservation when shares are unchanged, `_paymentMethod` restoration from the linked personal transaction, and `previousTransaction` matching when editing linked personal transactions), pre-filling all sharing participants, exact amounts/percentages, and who paid.
   - Two-section `AddSplitPage` form layout ("Transaction Details" and "Split Details") with strict form validation and inline math evaluation in the amount field.
@@ -75,16 +75,16 @@ lib/
 │   ├── app.dart
 │   └── supabase_config.dart # SupabaseConfig singleton (compile-time credentials, client accessor)
 ├── theme/       # Design system tokens
-│   └── app_tokens.dart # AppRadii, AppSpacing, AppSemanticColors ThemeExtension, appHeroGradient
+│   └── app_tokens.dart # Static const AppRadii, AppSpacing.fabClearance, AppSemanticColors ThemeExtension, appHeroSurfaceDecoration
 ├── models/      # Immutable domain models -- no Flutter imports, no logic
 │   ├── category.dart   # CategoryModel: CRUD fields, sortWithOtherLast static helper
 │   ├── profile.dart    # ProfileModel: id, email, name, displayName getter
 │   ├── split_expense.dart # SplitExpenseModel: includes embedded payer/borrower display helpers
-│   └── transaction.dart # TransactionModel: full financial record with copyWith
+│   └── transaction.dart # TransactionModel: full record with copyWith and split/settlement getters
 ├── services/    # Singleton data/auth services -- only layer touching Supabase SDK
 │   ├── auth_service.dart # AuthService: sign in/up/out, OTP, retry with exponential back-off
-│   ├── database_service.dart # DatabaseService: bounded LRU tx cache, TTL caches, Completer dedup, all PostgREST ops
-│   └── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, PdfViewResult, viewing, sharing & saving
+│   ├── database_service.dart # DatabaseService: bounded LRU tx cache, TTL caches, !forceRefresh Completer dedup, explicit columns, RPCs
+│   └── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, PdfViewResult, PdfShareResult, viewing, sharing & saving
 ├── viewmodels/  # ChangeNotifier state machines -- all business logic lives here
 │   ├── auth_viewmodel.dart # Auth state, loading/error flags, recovery mode, currentUserName/currentUserEmail
 │   ├── category_viewmodel.dart # Category CRUD, drag reorder, seeding, computed name lists, reset()
@@ -129,16 +129,19 @@ lib/
 │   └── transaction/
 │       └── add_transaction_page.dart # Hero ₹ amount header, CategoryChipPicker, QuickDateTimeRow, split handoff
 ├── widgets/
-│   ├── app_dialog.dart    # Shared AppDialogShell, AppDialogButtons, appDialogInputDecoration, showAppTextInputDialog
+│   ├── app_dialog.dart    # Shared AppDialogShell (cookie9Sided halo), AppDialogButtons, appDialogInputDecoration, showAppTextInputDialog
 │   ├── app_dropdown.dart    # AppDropdownButton<T> styled wrapper
 │   ├── category_chip_picker.dart # Horizontal icon category chip strip + More sheet
 │   ├── confirm_dialog.dart  # Shared showAppConfirmDialog modal
-│   ├── empty_state_view.dart # Shared EmptyStateView with icon halo & optional CTA
+│   ├── empty_state_view.dart # Shared EmptyStateView with MaterialShapes.softBurst halo & optional CTA
+│   ├── expressive_refresh_indicator.dart # M3E pull-to-refresh using LoadingIndicator.contained and Springs
+│   ├── form_primitives.dart # Shared FormSectionLabel, HeroAmountInputCard (ListenableBuilder), StickySubmitBar
 │   ├── math_operations_bar.dart # Interactive math toolbar (+, −, ×, ÷, C) + live calculation preview pill
 │   ├── quick_date_time_row.dart # Today / Yesterday / Pick date + time pills
-│   ├── rounded_dismissible.dart # Rounded bidirectional swipe wrapper with drag-progress icon animations & haptics
+│   ├── rounded_dismissible.dart # Rounded bidirectional swipe wrapper (ValueNotifier drag state) with haptics
 │   ├── summary_hero_card.dart # Shared adaptive gradient hero container
-│   └── top_toast.dart       # Reusable animated top overlay toast banner
+│   ├── top_toast.dart       # Reusable spring-animated top overlay toast banner
+│   └── transaction_filter_controls.dart # Shared FilterSectionLabel, SheetDragHandle, segmented controls, CategoryChoiceChipBar
 └── utils/
     ├── avatar_colors.dart   # Deterministic M3-harmonized avatar tint pairs
     ├── category_icons.dart  # Category-to-icon and accent color mapping
@@ -147,7 +150,8 @@ lib/
     ├── exceptions.dart   # Typed exception hierarchy: AppException -> Data/Auth/Network/Unauth
     ├── haptics.dart      # AppHaptics: conditional haptic helpers decoupled via static enabled flag
     ├── math_evaluator.dart # Pure Dart arithmetic evaluator supporting operators, precedence & formatting
-    └── split_calculator.dart # Pure Dart calculator for equal, exact, percentage, and share distributions
+    ├── split_calculator.dart # Pure Dart calculator for equal, exact, percentage, and share distributions
+    └── split_text.dart   # Pure Dart split/settlement description parsing helpers
 ```
 
 ---
@@ -167,7 +171,8 @@ lib/
 | Android Build Optimization | R8 full-mode shrinking, obfuscation, resource shrinking, and custom ProGuard rules |
 | Font Loading | Bundled local Roboto font (`assets/fonts/Roboto-Regular.ttf`) |
 | Charts | `fl_chart` package (pie charts + bar charts in `AnalyticsPage`) |
-| UI Component Library | `material_ui: ^1.11.1` (official decoupled Material UI) |
+| UI Component Library | `material_ui: ^1.14.0` (official decoupled Material UI with Material 3 Expressive) |
+| Batch & Atomic RPCs | `updateSplitExpenseStatusBatch`, `deleteSplitExpenses`, `reorder_categories`, `replace_split_group` |
 | MVVM Compliance | 100% -- zero `supabase_flutter` imports in Views or ViewModels; zero service imports in Views |
 
 ---

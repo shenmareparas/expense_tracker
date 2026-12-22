@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../theme/app_tokens.dart';
 import '../../../utils/haptics.dart';
+import '../../../widgets/transaction_filter_controls.dart';
 
 import 'package:provider/provider.dart';
 
@@ -31,30 +31,54 @@ void showFilterBottomSheet(
         builder: (context, setState) {
           final theme = Theme.of(context);
           final colorScheme = theme.colorScheme;
-          final semantics = AppSemanticColors.of(context);
-          final isDark = theme.brightness == Brightness.dark;
-          final categoryViewModel = Provider.of<CategoryViewModel>(
-            context,
-            listen: false,
-          );
-
-          final typeAccent = switch (selectedType) {
-            'income' => semantics.income,
-            'expense' => semantics.expense,
-            'split' => Colors.orange,
-            _ => colorScheme.primary,
-          };
-          final methodAccent = switch (selectedPaymentMethod) {
-            'upi' => semantics.upi,
-            'cash' => semantics.cash,
-            _ => colorScheme.primary,
-          };
+          final categoryViewModel = context.read<CategoryViewModel>();
 
           final activeFilterCount =
               (selectedType != null ? 1 : 0) +
               (selectedPaymentMethod != null ? 1 : 0) +
               selectedCategories.length +
               (selectedStartDate != null || selectedEndDate != null ? 1 : 0);
+
+          Future<void> pickDateRange() async {
+            final now = DateTime.now();
+            final today = DateTime(now.year, now.month, now.day);
+            final initialRange =
+                (selectedStartDate != null && selectedEndDate != null)
+                ? DateTimeRange(
+                    start: selectedStartDate!,
+                    end: selectedEndDate!,
+                  )
+                : DateTimeRange(
+                    start: today.subtract(const Duration(days: 7)),
+                    end: today,
+                  );
+
+            final picked = await showDateRangePicker(
+              context: context,
+              firstDate: DateTime(2000),
+              lastDate: today,
+              initialDateRange: initialRange,
+              builder: (context, child) {
+                final t = Theme.of(context);
+                return Theme(
+                  data: t.copyWith(
+                    appBarTheme: AppBarTheme(
+                      backgroundColor: t.colorScheme.primary,
+                      foregroundColor: t.colorScheme.onPrimary,
+                    ),
+                  ),
+                  child: child!,
+                );
+              },
+            );
+
+            if (picked != null && context.mounted) {
+              setState(() {
+                selectedStartDate = picked.start;
+                selectedEndDate = picked.end;
+              });
+            }
+          }
 
           // Get categories list depending on the selected transaction type
           List<String> displayCategories;
@@ -90,19 +114,7 @@ void showFilterBottomSheet(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Drag Handle Indicator
-                    Center(
-                      child: Container(
-                        width: 44,
-                        height: 5,
-                        margin: const EdgeInsets.only(top: 12, bottom: 12),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.4,
-                          ),
-                          borderRadius: BorderRadius.circular(2.5),
-                        ),
-                      ),
-                    ),
+                    const SheetDragHandle(),
 
                     // Header with Icon, Title, Active Count, and Close Button
                     Padding(
@@ -175,79 +187,28 @@ void showFilterBottomSheet(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             // Type Label
-                            _buildFilterSectionHeader(
-                              context,
-                              'TRANSACTION TYPE',
-                            ),
+                            const FilterSectionLabel('TRANSACTION TYPE'),
 
                             // SegmentedButton matching AddTransactionPage
-                            SegmentedButton<String?>(
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(value: null, label: Text('All')),
-                                ButtonSegment(
-                                  value: 'expense',
-                                  label: Text('Expense'),
-                                ),
-                                ButtonSegment(
-                                  value: 'income',
-                                  label: Text('Income'),
-                                ),
-                                ButtonSegment(
-                                  value: 'split',
-                                  label: Text('Split'),
-                                ),
-                              ],
-                              selected: {selectedType},
-                              onSelectionChanged: (Set<String?> newSelection) {
-                                AppHaptics.selectionClick(context);
+                            TransactionTypeSegmented(
+                              selectedType: selectedType,
+                              onChanged: (value) {
                                 setState(() {
-                                  selectedType = newSelection.first;
+                                  selectedType = value;
                                 });
                               },
-                              style: SegmentedButton.styleFrom(
-                                selectedBackgroundColor: typeAccent.withValues(
-                                  alpha: isDark ? 0.22 : 0.14,
-                                ),
-                                selectedForegroundColor: typeAccent,
-                                side: BorderSide(color: semantics.cardBorder),
-                              ),
                             ),
                             const SizedBox(height: 20),
 
                             // Payment Method Filter
-                            _buildFilterSectionHeader(
-                              context,
-                              'PAYMENT METHOD',
-                            ),
-                            SegmentedButton<String?>(
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(value: null, label: Text('All')),
-                                ButtonSegment(
-                                  value: 'upi',
-                                  label: Text('UPI'),
-                                  icon: Icon(Icons.qr_code_2_rounded, size: 18),
-                                ),
-                                ButtonSegment(
-                                  value: 'cash',
-                                  label: Text('Cash'),
-                                  icon: Icon(Icons.payments_outlined, size: 18),
-                                ),
-                              ],
-                              selected: {selectedPaymentMethod},
-                              onSelectionChanged: (Set<String?> newSelection) {
-                                AppHaptics.selectionClick(context);
+                            const FilterSectionLabel('PAYMENT METHOD'),
+                            PaymentMethodSegmented(
+                              selectedMethod: selectedPaymentMethod,
+                              onChanged: (value) {
                                 setState(() {
-                                  selectedPaymentMethod = newSelection.first;
+                                  selectedPaymentMethod = value;
                                 });
                               },
-                              style: SegmentedButton.styleFrom(
-                                selectedBackgroundColor: methodAccent
-                                    .withValues(alpha: isDark ? 0.22 : 0.14),
-                                selectedForegroundColor: methodAccent,
-                                side: BorderSide(color: semantics.cardBorder),
-                              ),
                             ),
                             const SizedBox(height: 22),
 
@@ -255,7 +216,7 @@ void showFilterBottomSheet(
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                _buildFilterSectionHeader(context, 'CATEGORY'),
+                                const FilterSectionLabel('CATEGORY'),
                                 if (selectedCategories.isNotEmpty)
                                   GestureDetector(
                                     onTap: () {
@@ -278,90 +239,25 @@ void showFilterBottomSheet(
                                   ),
                               ],
                             ),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              physics: const BouncingScrollPhysics(),
-                              child: Row(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: ChoiceChip(
-                                      label: const Text('All'),
-                                      visualDensity: VisualDensity.compact,
-                                      selected: selectedCategories.isEmpty,
-                                      selectedColor: colorScheme.primary
-                                          .withValues(alpha: 0.15),
-                                      labelStyle: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: selectedCategories.isEmpty
-                                            ? FontWeight.bold
-                                            : FontWeight.normal,
-                                        color: selectedCategories.isEmpty
-                                            ? colorScheme.primary
-                                            : colorScheme.onSurfaceVariant,
-                                      ),
-                                      onSelected: (selected) {
-                                        AppHaptics.selectionClick(context);
-                                        setState(() {
-                                          selectedCategories.clear();
-                                        });
-                                      },
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          100,
-                                        ),
-                                      ),
-                                      showCheckmark: false,
-                                    ),
-                                  ),
-                                  ...displayCategories.map((category) {
-                                    final isSelected = selectedCategories
-                                        .contains(category);
-                                    return Padding(
-                                      padding: const EdgeInsets.only(right: 8),
-                                      child: ChoiceChip(
-                                        label: Text(category),
-                                        visualDensity: VisualDensity.compact,
-                                        selected: isSelected,
-                                        selectedColor: colorScheme.primary
-                                            .withValues(alpha: 0.15),
-                                        labelStyle: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: isSelected
-                                              ? FontWeight.bold
-                                              : FontWeight.normal,
-                                          color: isSelected
-                                              ? colorScheme.primary
-                                              : colorScheme.onSurfaceVariant,
-                                        ),
-                                        onSelected: (selected) {
-                                          AppHaptics.selectionClick(context);
-                                          setState(() {
-                                            if (selected) {
-                                              selectedCategories.add(category);
-                                            } else {
-                                              selectedCategories.remove(
-                                                category,
-                                              );
-                                            }
-                                          });
-                                        },
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            100,
-                                          ),
-                                        ),
-                                        showCheckmark: false,
-                                      ),
-                                    );
-                                  }),
-                                ],
-                              ),
+                            CategoryChoiceChipBar(
+                              categories: displayCategories,
+                              selectedCategories: selectedCategories,
+                              onClear: () =>
+                                  setState(() => selectedCategories.clear()),
+                              onToggle: (category, selected) {
+                                setState(() {
+                                  if (selected) {
+                                    selectedCategories.add(category);
+                                  } else {
+                                    selectedCategories.remove(category);
+                                  }
+                                });
+                              },
                             ),
                             const SizedBox(height: 22),
 
                             // Date Range Label
-                            _buildFilterSectionHeader(context, 'DATE RANGE'),
+                            const FilterSectionLabel('DATE RANGE'),
 
                             // Quick Date Range Presets using sliding Period Selector
                             DateRangeSelector(
@@ -383,57 +279,7 @@ void showFilterBottomSheet(
                                   context: context,
                                   label: 'Start Date',
                                   selectedDate: selectedStartDate,
-                                  onTap: () async {
-                                    final now = DateTime.now();
-                                    final today = DateTime(
-                                      now.year,
-                                      now.month,
-                                      now.day,
-                                    );
-                                    final initialRange =
-                                        (selectedStartDate != null &&
-                                            selectedEndDate != null)
-                                        ? DateTimeRange(
-                                            start: selectedStartDate!,
-                                            end: selectedEndDate!,
-                                          )
-                                        : DateTimeRange(
-                                            start: today.subtract(
-                                              const Duration(days: 7),
-                                            ),
-                                            end: today,
-                                          );
-
-                                    final DateTimeRange?
-                                    picked = await showDateRangePicker(
-                                      context: context,
-                                      firstDate: DateTime(2000),
-                                      lastDate: today,
-                                      initialDateRange: initialRange,
-                                      builder: (context, child) {
-                                        return Theme(
-                                          data: Theme.of(context).copyWith(
-                                            appBarTheme: AppBarTheme(
-                                              backgroundColor: Theme.of(context)
-                                                  .colorScheme
-                                                  .primary,
-                                              foregroundColor: Theme.of(context)
-                                                  .colorScheme
-                                                  .onPrimary,
-                                            ),
-                                          ),
-                                          child: child!,
-                                        );
-                                      },
-                                    );
-
-                                    if (picked != null && context.mounted) {
-                                      setState(() {
-                                        selectedStartDate = picked.start;
-                                        selectedEndDate = picked.end;
-                                      });
-                                    }
-                                  },
+                                  onTap: pickDateRange,
                                   onClear: () {
                                     setState(() {
                                       selectedStartDate = null;
@@ -445,57 +291,7 @@ void showFilterBottomSheet(
                                   context: context,
                                   label: 'End Date',
                                   selectedDate: selectedEndDate,
-                                  onTap: () async {
-                                    final now = DateTime.now();
-                                    final today = DateTime(
-                                      now.year,
-                                      now.month,
-                                      now.day,
-                                    );
-                                    final initialRange =
-                                        (selectedStartDate != null &&
-                                            selectedEndDate != null)
-                                        ? DateTimeRange(
-                                            start: selectedStartDate!,
-                                            end: selectedEndDate!,
-                                          )
-                                        : DateTimeRange(
-                                            start: today.subtract(
-                                              const Duration(days: 7),
-                                            ),
-                                            end: today,
-                                          );
-
-                                    final DateTimeRange?
-                                    picked = await showDateRangePicker(
-                                      context: context,
-                                      firstDate: DateTime(2000),
-                                      lastDate: today,
-                                      initialDateRange: initialRange,
-                                      builder: (context, child) {
-                                        return Theme(
-                                          data: Theme.of(context).copyWith(
-                                            appBarTheme: AppBarTheme(
-                                              backgroundColor: Theme.of(context)
-                                                  .colorScheme
-                                                  .primary,
-                                              foregroundColor: Theme.of(context)
-                                                  .colorScheme
-                                                  .onPrimary,
-                                            ),
-                                          ),
-                                          child: child!,
-                                        );
-                                      },
-                                    );
-
-                                    if (picked != null && context.mounted) {
-                                      setState(() {
-                                        selectedStartDate = picked.start;
-                                        selectedEndDate = picked.end;
-                                      });
-                                    }
-                                  },
+                                  onTap: pickDateRange,
                                   onClear: () {
                                     setState(() {
                                       selectedEndDate = null;
@@ -610,21 +406,6 @@ void showFilterBottomSheet(
   );
 }
 
-Widget _buildFilterSectionHeader(BuildContext context, String title) {
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Text(
-      title,
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 0.8,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-    ),
-  );
-}
-
 Widget buildDateRangePickerField({
   required BuildContext context,
   required String label,
@@ -715,11 +496,8 @@ Widget buildDateRangePickerField({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _DateRangeSelector — replaces the IIFE that was previously inline in build().
-//
-// Holds the selected period string in its own local state and calls
-// [onRangeChanged] with the computed start/end DateTimes whenever the user
-// taps a preset or picks a custom range.
+// DateRangeSelector — holds period derivation and calls [onRangeChanged]
+// with the computed start/end DateTimes whenever a preset or custom range is picked.
 // ─────────────────────────────────────────────────────────────────────────────
 
 typedef RangeCallback = void Function(DateTime? start, DateTime? end);

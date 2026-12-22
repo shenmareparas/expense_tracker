@@ -1,4 +1,7 @@
+import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../theme/app_tokens.dart';
 
 /// Animated top overlay toast banner used for non-blocking export feedback.
 class TopToastWidget extends StatefulWidget {
@@ -32,19 +35,18 @@ class _TopToastWidgetState extends State<TopToastWidget>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
+    _controller = AnimationController.unbounded(vsync: this, value: 0.0);
+    _fadeAnimation = _controller.drive(
+      Tween<double>(begin: 0.0, end: 1.0).chain(
+        CurveTween(curve: const Interval(0.0, 0.7, curve: Curves.easeOut)),
+      ),
     );
-    _fadeAnimation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
+    _slideAnimation = _controller.drive(
+      Tween<Offset>(begin: const Offset(0, -0.45), end: Offset.zero),
     );
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, -0.4),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
-    _controller.forward();
+    _controller.animateWith(
+      SpringSimulation(Springs.expressiveDefaultSpatial, 0.0, 1.0, 0.0),
+    );
   }
 
   @override
@@ -55,17 +57,13 @@ class _TopToastWidgetState extends State<TopToastWidget>
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = widget.isError
-        ? const Color(0xFFEF4444).withValues(alpha: 0.5)
-        : const Color(0xFF10B981).withValues(alpha: 0.5);
+    final semantics = AppSemanticColors.of(context);
+    final accentColor = widget.isError ? semantics.expense : semantics.income;
+    final borderColor = accentColor.withValues(alpha: 0.5);
 
     final bgColor = widget.isError
         ? (widget.isDark ? const Color(0xFF2A1515) : const Color(0xFFFEF2F2))
         : (widget.isDark ? const Color(0xFF1E2038) : const Color(0xFFF0FDF4));
-
-    final accentColor = widget.isError
-        ? const Color(0xFFEF4444)
-        : const Color(0xFF10B981);
 
     return Positioned(
       top: widget.topOffset,
@@ -86,7 +84,7 @@ class _TopToastWidgetState extends State<TopToastWidget>
                 ),
                 decoration: BoxDecoration(
                   color: bgColor,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: AppRadii.mdBorder,
                   border: Border.all(color: borderColor, width: 1),
                   boxShadow: [
                     BoxShadow(

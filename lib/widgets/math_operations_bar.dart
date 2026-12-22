@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_tokens.dart';
 import '../utils/haptics.dart';
 import '../utils/math_evaluator.dart';
 
@@ -104,17 +105,18 @@ class MathOperationsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final text = controller.text.trim();
     final hasOperator = _anyOpRegex.hasMatch(text);
     final evaluatedValue = hasOperator ? MathEvaluator.evaluate(text) : null;
 
-    final operators = [
-      {'label': '+', 'op': '+'},
-      {'label': '−', 'op': '−'},
-      {'label': '×', 'op': '×'},
-      {'label': '÷', 'op': '÷'},
-      {'label': 'C', 'op': 'C'},
+    const operators = [
+      (label: '+', op: '+'),
+      (label: '−', op: '−'),
+      (label: '×', op: '×'),
+      (label: '÷', op: '÷'),
+      (label: 'C', op: 'C'),
     ];
 
     return TapRegion(
@@ -136,57 +138,50 @@ class MathOperationsBar extends StatelessWidget {
                     children: [
                       for (int i = 0; i < operators.length; i++) ...[
                         if (i > 0) const SizedBox(width: 8.0),
-                        Builder(
-                          builder: (context) {
-                            final item = operators[i];
-                            final label = item['label']!;
-                            final op = item['op']!;
-                            final isClear = op == 'C';
+                        () {
+                          final item = operators[i];
+                          final isClear = item.op == 'C';
+                          final btnColor = isClear
+                              ? semantics.expense.withValues(
+                                  alpha: isDark ? 0.2 : 0.1,
+                                )
+                              : (isDark
+                                    ? theme.colorScheme.surfaceContainerHighest
+                                          .withValues(alpha: 0.7)
+                                    : theme.colorScheme.primaryContainer
+                                          .withValues(alpha: 0.45));
+                          final textColor = isClear
+                              ? semantics.expense
+                              : theme.colorScheme.primary;
 
-                            final btnColor = isClear
-                                ? (isDark
-                                      ? Colors.red.withValues(alpha: 0.2)
-                                      : Colors.red.withValues(alpha: 0.1))
-                                : (isDark
-                                      ? theme
-                                            .colorScheme
-                                            .surfaceContainerHighest
-                                            .withValues(alpha: 0.7)
-                                      : theme.colorScheme.primaryContainer
-                                            .withValues(alpha: 0.45));
-                            final textColor = isClear
-                                ? (isDark ? Colors.redAccent : Colors.red)
-                                : theme.colorScheme.primary;
-
-                            return Material(
-                              color: btnColor,
-                              borderRadius: BorderRadius.circular(12),
-                              child: InkWell(
-                                onTap: () => _onOperatorTap(context, op),
-                                borderRadius: BorderRadius.circular(12),
-                                child: Container(
-                                  constraints: const BoxConstraints(
-                                    minWidth: 46,
-                                    minHeight: 42,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: textColor,
-                                    ),
+                          return Material(
+                            color: btnColor,
+                            borderRadius: AppRadii.smBorder,
+                            child: InkWell(
+                              onTap: () => _onOperatorTap(context, item.op),
+                              borderRadius: AppRadii.smBorder,
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                  minWidth: 46,
+                                  minHeight: 42,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  item.label,
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: textColor,
                                   ),
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                        }(),
                       ],
                     ],
                   ),
@@ -196,10 +191,10 @@ class MathOperationsBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 Material(
                   color: theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadii.smBorder,
                   child: InkWell(
                     onTap: () => _applyCalculation(context, evaluatedValue),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppRadii.smBorder,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,

@@ -42,23 +42,38 @@ class RoundedDismissible extends StatefulWidget {
   State<RoundedDismissible> createState() => _RoundedDismissibleState();
 }
 
+typedef _SwipeVisualState = ({
+  DismissDirection? direction,
+  double progress,
+  bool thresholdReached,
+});
+
 class _RoundedDismissibleState extends State<RoundedDismissible> {
-  DismissDirection? _activeDirection;
-  double _dragProgress = 0.0;
-  bool _thresholdReached = false;
+  final ValueNotifier<_SwipeVisualState> _dragState = ValueNotifier((
+    direction: null,
+    progress: 0.0,
+    thresholdReached: false,
+  ));
+
+  @override
+  void dispose() {
+    _dragState.dispose();
+    super.dispose();
+  }
 
   Widget _buildAnimatedIcon({
     required IconData icon,
     required Alignment alignment,
     required EdgeInsets padding,
     required double slideDirection,
+    required _SwipeVisualState drag,
   }) {
     final eased = Curves.easeOutCubic.transform(
-      (_dragProgress / 0.4).clamp(0.0, 1.0),
+      (drag.progress / 0.4).clamp(0.0, 1.0),
     );
     final opacity = eased;
     final baseScale = 0.65 + (0.40 * eased);
-    final thresholdScale = _thresholdReached ? 1.18 : 1.0;
+    final thresholdScale = drag.thresholdReached ? 1.18 : 1.0;
     final slideOffset = (1.0 - eased) * 10.0 * slideDirection;
 
     return Padding(
@@ -86,33 +101,6 @@ class _RoundedDismissibleState extends State<RoundedDismissible> {
     final radius = widget.borderRadius ?? AppRadii.lgBorder;
     final hasRightAction = widget.onSwipeRight != null;
 
-    final bool isSwipingRight = _activeDirection == DismissDirection.startToEnd;
-    final bool isSwipingLeft = _activeDirection == DismissDirection.endToStart;
-
-    final Color backdropColor;
-    final Widget? backdropIcon;
-    if (isSwipingRight && hasRightAction) {
-      backdropColor =
-          widget.startToEndBackgroundColor ?? widget.backgroundColor;
-      backdropIcon = _buildAnimatedIcon(
-        icon: widget.startToEndIcon ?? Icons.check_rounded,
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.only(left: 20),
-        slideDirection: -1.0,
-      );
-    } else if (isSwipingLeft || !hasRightAction) {
-      backdropColor = widget.backgroundColor;
-      backdropIcon = _buildAnimatedIcon(
-        icon: widget.backgroundIcon,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        slideDirection: 1.0,
-      );
-    } else {
-      backdropColor = Colors.transparent;
-      backdropIcon = null;
-    }
-
     return Padding(
       padding: widget.margin,
       child: ClipRRect(
@@ -124,12 +112,49 @@ class _RoundedDismissibleState extends State<RoundedDismissible> {
                 // 1px inset prevents faint color bleed behind a semi-transparent
                 // card border at rest while remaining seamless during swipe.
                 padding: const EdgeInsets.all(1),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: backdropColor,
-                    borderRadius: radius,
-                  ),
-                  child: backdropIcon,
+                child: ValueListenableBuilder<_SwipeVisualState>(
+                  valueListenable: _dragState,
+                  builder: (context, drag, _) {
+                    final bool isSwipingRight =
+                        drag.direction == DismissDirection.startToEnd;
+                    final bool isSwipingLeft =
+                        drag.direction == DismissDirection.endToStart;
+
+                    final Color backdropColor;
+                    final Widget? backdropIcon;
+                    if (isSwipingRight && hasRightAction) {
+                      backdropColor =
+                          widget.startToEndBackgroundColor ??
+                          widget.backgroundColor;
+                      backdropIcon = _buildAnimatedIcon(
+                        icon: widget.startToEndIcon ?? Icons.check_rounded,
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.only(left: 20),
+                        slideDirection: -1.0,
+                        drag: drag,
+                      );
+                    } else if (isSwipingLeft || !hasRightAction) {
+                      backdropColor = widget.backgroundColor;
+                      backdropIcon = _buildAnimatedIcon(
+                        icon: widget.backgroundIcon,
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        slideDirection: 1.0,
+                        drag: drag,
+                      );
+                    } else {
+                      backdropColor = Colors.transparent;
+                      backdropIcon = null;
+                    }
+
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: backdropColor,
+                        borderRadius: radius,
+                      ),
+                      child: backdropIcon,
+                    );
+                  },
                 ),
               ),
             ),
@@ -143,22 +168,23 @@ class _RoundedDismissibleState extends State<RoundedDismissible> {
                   ? const SizedBox.shrink()
                   : null,
               onUpdate: (details) {
+                final prev = _dragState.value;
                 final nextDir = details.progress > 0 ? details.direction : null;
                 final nextProgress = details.progress.clamp(0.0, 1.0);
                 final nextReached = details.reached;
 
-                if (nextReached && !_thresholdReached) {
+                if (nextReached && !prev.thresholdReached) {
                   AppHaptics.selectionClick(context);
                 }
 
-                if (nextDir != _activeDirection ||
-                    (nextProgress - _dragProgress).abs() > 0.01 ||
-                    nextReached != _thresholdReached) {
-                  setState(() {
-                    _activeDirection = nextDir;
-                    _dragProgress = nextProgress;
-                    _thresholdReached = nextReached;
-                  });
+                if (nextDir != prev.direction ||
+                    (nextProgress - prev.progress).abs() > 0.01 ||
+                    nextReached != prev.thresholdReached) {
+                  _dragState.value = (
+                    direction: nextDir,
+                    progress: nextProgress,
+                    thresholdReached: nextReached,
+                  );
                 }
               },
               confirmDismiss: (direction) async {

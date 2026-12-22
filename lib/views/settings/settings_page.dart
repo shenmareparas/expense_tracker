@@ -42,6 +42,7 @@ class SettingsPage extends StatelessWidget {
             );
             return Card(
               elevation: 0,
+              margin: EdgeInsets.zero,
               clipBehavior: Clip.antiAlias,
               shape: RoundedRectangleBorder(
                 borderRadius: AppRadii.xlBorder,
@@ -446,7 +447,7 @@ class SettingsPage extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Expense Tracker v1.1.0',
+              'Expense Tracker v1.2.0',
               style: TextStyle(fontSize: 11, color: semantics.mutedText),
             ),
           ],

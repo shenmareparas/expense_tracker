@@ -7,12 +7,14 @@ import '../../../models/transaction.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
+import '../../../utils/split_text.dart';
 import '../../../viewmodels/split_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
 import '../../../views/split/add_split_page.dart';
 import '../../../views/transaction/add_transaction_page.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_view.dart';
+import '../../../widgets/expressive_refresh_indicator.dart';
 import '../../../widgets/rounded_dismissible.dart';
 import 'active_filter_chips.dart';
 import 'transaction_tile.dart';
@@ -210,9 +212,8 @@ class _TransactionListViewState extends State<TransactionListView> {
       return;
     }
 
-    if (t.description != null &&
-        t.description!.toLowerCase().startsWith('split:')) {
-      final splitDesc = SplitViewModel.extractSplitDescription(t.description!);
+    if (t.isPayerSplit && SplitText.isExplicitSplitDescription(t.description)) {
+      final splitDesc = SplitText.extractDescription(t.description!);
       final matchingSplit = splitVM.splitExpenses
           .cast<SplitExpenseModel?>()
           .firstWhere(
@@ -268,8 +269,20 @@ class _TransactionListViewState extends State<TransactionListView> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<TransactionViewModel, SplitViewModel>(
-      builder: (context, viewModel, splitViewModel, child) {
+    return Selector2<
+      TransactionViewModel,
+      SplitViewModel,
+      ({int txVersion, int splitVersion, bool isLoading, String? errorMessage})
+    >(
+      selector: (_, txVm, splitVm) => (
+        txVersion: txVm.stateVersion,
+        splitVersion: splitVm.stateVersion,
+        isLoading: txVm.isLoading,
+        errorMessage: txVm.errorMessage,
+      ),
+      builder: (context, _, _) {
+        final viewModel = context.read<TransactionViewModel>();
+        final splitViewModel = context.read<SplitViewModel>();
         if (viewModel.isLoading && viewModel.transactions.isEmpty) {
           return const Center(child: LoadingIndicator());
         }
@@ -294,11 +307,11 @@ class _TransactionListViewState extends State<TransactionListView> {
           children: [
             ActiveFilterChipsBar(viewModel: viewModel),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: () async {
-                  await viewModel.loadTransactions(forceRefresh: true);
-                  await splitViewModel.loadSplitExpenses(forceRefresh: true);
-                },
+              child: ExpressiveRefreshIndicator(
+                onRefresh: () => Future.wait([
+                  viewModel.loadTransactions(forceRefresh: true),
+                  splitViewModel.loadSplitExpenses(forceRefresh: true),
+                ]),
                 child: _cachedFeedEntries.isEmpty
                     ? ListView(
                         controller: _scrollController,
@@ -421,12 +434,8 @@ class _TransactionListViewState extends State<TransactionListView> {
     TransactionViewModel viewModel,
     SplitViewModel splitViewModel,
   ) {
-    final isBorrowerSplit = t.id.startsWith('split_borrower_');
-    final isPayerSplit =
-        !isBorrowerSplit &&
-        ((t.description != null &&
-                t.description!.toLowerCase().startsWith('split:')) ||
-            t.paymentMethod == 'split');
+    final isBorrowerSplit = t.isBorrowerSplit;
+    final isPayerSplit = t.isPayerSplit;
     final isSettled = isBorrowerSplit && borrowerSplit?.status == 'settled';
     final semantics = AppSemanticColors.of(context);
     final theme = Theme.of(context);

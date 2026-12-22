@@ -14,6 +14,7 @@ import '../../viewmodels/transaction_viewmodel.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/empty_state_view.dart';
+import '../../widgets/expressive_refresh_indicator.dart';
 import '../../widgets/rounded_dismissible.dart';
 import 'add_split_page.dart';
 
@@ -168,11 +169,11 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                 ),
             ],
           ),
-          body: RefreshIndicator(
-            onRefresh: () async {
-              await splitVM.loadSplitExpenses(forceRefresh: true);
-              await splitVM.loadProfiles(forceRefresh: true);
-            },
+          body: ExpressiveRefreshIndicator(
+            onRefresh: () => Future.wait([
+              splitVM.loadSplitExpenses(forceRefresh: true),
+              splitVM.loadProfiles(forceRefresh: true),
+            ]),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),

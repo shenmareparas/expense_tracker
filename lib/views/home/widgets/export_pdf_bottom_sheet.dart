@@ -9,6 +9,7 @@ import '../../../viewmodels/category_viewmodel.dart';
 import '../../../viewmodels/split_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
 import '../../../widgets/top_toast.dart';
+import '../../../widgets/transaction_filter_controls.dart';
 import 'filter_bottom_sheet.dart';
 
 /// Bottom sheet dialog allowing users to configure filters and export transactions to PDF.
@@ -35,11 +36,10 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   static final DateFormat _fileDateFormat = DateFormat('yyyyMMdd_HHmmss');
 
   // Filters
-  String _datePreset = 'This Month'; // 'All Time', 'This Month', 'Last Month', 'This Year', 'Custom'
   DateTime? _startDate;
   DateTime? _endDate;
 
-  String? _selectedType; // null = all, 'expense', 'income'
+  String? _selectedType; // null = all, 'expense', 'income', 'split'
   String? _selectedPaymentMethod; // null = all, 'upi', 'cash'
   final Set<String> _selectedCategories = {};
 
@@ -49,43 +49,39 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   @override
   void initState() {
     super.initState();
-    _applyDatePreset('Last 7 Days');
+    final now = DateTime.now();
+    _startDate = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 6));
+    _endDate = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
   }
 
-  void _applyDatePreset(String preset) {
+  String _derivePresetLabel() {
+    if (_startDate == null && _endDate == null) return 'All Time';
     final now = DateTime.now();
-    setState(() {
-      _datePreset = preset;
-      if (preset == 'Last 7 Days') {
-        _startDate = DateTime(
-          now.year,
-          now.month,
-          now.day,
-        ).subtract(const Duration(days: 6));
-        _endDate = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
-      } else if (preset == 'This Month') {
-        _startDate = DateTime(now.year, now.month, 1);
-        _endDate = DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999);
-      } else if (preset == 'Last Month') {
-        final lastMonth = DateTime(now.year, now.month - 1, 1);
-        _startDate = DateTime(lastMonth.year, lastMonth.month, 1);
-        _endDate = DateTime(
-          lastMonth.year,
-          lastMonth.month + 1,
-          0,
-          23,
-          59,
-          59,
-          999,
-        );
-      } else if (preset == 'This Year') {
-        _startDate = DateTime(now.year, 1, 1);
-        _endDate = DateTime(now.year, 12, 31, 23, 59, 59, 999);
-      } else if (preset == 'All Time') {
-        _startDate = null;
-        _endDate = null;
+    final today = DateTime(now.year, now.month, now.day);
+    final endMatchesToday =
+        _endDate != null &&
+        _endDate!.year == today.year &&
+        _endDate!.month == today.month &&
+        _endDate!.day == today.day;
+    if (endMatchesToday) {
+      if (_startDate == today.subtract(const Duration(days: 6))) {
+        return 'Last 7 Days';
       }
-    });
+      if (_startDate == today.subtract(const Duration(days: 29))) {
+        return 'Last 30 Days';
+      }
+      if (_startDate == DateTime(now.year, now.month, 1)) {
+        return 'This Month';
+      }
+      if (_startDate == DateTime(now.year, 1, 1)) {
+        return 'This Year';
+      }
+    }
+    return 'Custom';
   }
 
   Future<void> _selectCustomDateRange() async {
@@ -111,7 +107,6 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
 
     if (picked != null && mounted) {
       setState(() {
-        _datePreset = 'Custom';
         _startDate = DateTime(
           picked.start.year,
           picked.start.month,
@@ -134,8 +129,8 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   }
 
   Future<void> _handleExport(String action) async {
-    final txVm = Provider.of<TransactionViewModel>(context, listen: false);
-    final splitVm = Provider.of<SplitViewModel>(context, listen: false);
+    final txVm = context.read<TransactionViewModel>();
+    final splitVm = context.read<SplitViewModel>();
 
     setState(() {
       _isGenerating = true;
@@ -143,9 +138,10 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
     });
 
     try {
-      final title = _datePreset == 'Custom'
+      final presetLabel = _derivePresetLabel();
+      final title = presetLabel == 'Custom'
           ? 'Transaction Statement'
-          : 'Statement - $_datePreset';
+          : 'Statement - $presetLabel';
       final fileName =
           'ExpenseTracker_${_fileDateFormat.format(DateTime.now())}.pdf';
 
@@ -255,18 +251,6 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final semantics = AppSemanticColors.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final typeAccent = switch (_selectedType) {
-      'income' => semantics.income,
-      'expense' => semantics.expense,
-      'split' => Colors.orange,
-      _ => colorScheme.primary,
-    };
-    final methodAccent = switch (_selectedPaymentMethod) {
-      'upi' => semantics.upi,
-      'cash' => semantics.cash,
-      _ => colorScheme.primary,
-    };
     final txVm = context.watch<TransactionViewModel>();
     final splitVm = context.watch<SplitViewModel>();
     final catVm = context.watch<CategoryViewModel>();
@@ -315,16 +299,8 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Drag Handle
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  margin: const EdgeInsets.only(top: 12, bottom: 8),
-                  decoration: BoxDecoration(
-                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(2.5),
-                  ),
-                ),
+              const SheetDragHandle(
+                margin: EdgeInsets.only(top: 12, bottom: 8),
               ),
 
               // Title and Live Metrics Header
@@ -379,15 +355,15 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                       decoration: BoxDecoration(
                         color:
                             (matchingTotal >= 0
-                                    ? const Color(0xFF10B981)
-                                    : const Color(0xFFEF4444))
+                                    ? semantics.income
+                                    : semantics.expense)
                                 .withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color:
                               (matchingTotal >= 0
-                                      ? const Color(0xFF10B981)
-                                      : const Color(0xFFEF4444))
+                                      ? semantics.income
+                                      : semantics.expense)
                                   .withValues(alpha: 0.3),
                         ),
                       ),
@@ -399,8 +375,8 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                         ),
                         style: TextStyle(
                           color: matchingTotal >= 0
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFFEF4444),
+                              ? semantics.income
+                              : semantics.expense,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -421,67 +397,33 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Transaction Type Section
-                      _buildSectionHeader('TRANSACTION TYPE'),
-                      SegmentedButton<String?>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: null, label: Text('All')),
-                          ButtonSegment(
-                            value: 'expense',
-                            label: Text('Expense'),
-                          ),
-                          ButtonSegment(value: 'income', label: Text('Income')),
-                          ButtonSegment(value: 'split', label: Text('Split')),
-                        ],
-                        selected: {_selectedType},
-                        onSelectionChanged: (Set<String?> newSelection) {
-                          AppHaptics.selectionClick(context);
+                      const FilterSectionLabel(
+                        'TRANSACTION TYPE',
+                        padding: EdgeInsets.only(bottom: 8),
+                      ),
+                      TransactionTypeSegmented(
+                        selectedType: _selectedType,
+                        onChanged: (value) {
                           setState(() {
-                            _selectedType = newSelection.first;
+                            _selectedType = value;
                             _selectedCategories.clear();
                           });
                         },
-                        style: SegmentedButton.styleFrom(
-                          selectedBackgroundColor: typeAccent.withValues(
-                            alpha: isDark ? 0.22 : 0.14,
-                          ),
-                          selectedForegroundColor: typeAccent,
-                          side: BorderSide(color: semantics.cardBorder),
-                        ),
                       ),
                       const SizedBox(height: 18),
 
                       // Payment Method Section
-                      _buildSectionHeader('PAYMENT METHOD'),
-                      SegmentedButton<String?>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: null, label: Text('All')),
-                          ButtonSegment(
-                            value: 'upi',
-                            label: Text('UPI'),
-                            icon: Icon(Icons.qr_code_2_rounded, size: 18),
-                          ),
-                          ButtonSegment(
-                            value: 'cash',
-                            label: Text('Cash'),
-                            icon: Icon(Icons.payments_outlined, size: 18),
-                          ),
-                        ],
-                        selected: {_selectedPaymentMethod},
-                        onSelectionChanged: (Set<String?> newSelection) {
-                          AppHaptics.selectionClick(context);
+                      const FilterSectionLabel(
+                        'PAYMENT METHOD',
+                        padding: EdgeInsets.only(bottom: 8),
+                      ),
+                      PaymentMethodSegmented(
+                        selectedMethod: _selectedPaymentMethod,
+                        onChanged: (value) {
                           setState(() {
-                            _selectedPaymentMethod = newSelection.first;
+                            _selectedPaymentMethod = value;
                           });
                         },
-                        style: SegmentedButton.styleFrom(
-                          selectedBackgroundColor: methodAccent.withValues(
-                            alpha: isDark ? 0.22 : 0.14,
-                          ),
-                          selectedForegroundColor: methodAccent,
-                          side: BorderSide(color: semantics.cardBorder),
-                        ),
                       ),
                       const SizedBox(height: 18),
 
@@ -489,7 +431,10 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildSectionHeader('CATEGORY'),
+                          const FilterSectionLabel(
+                            'CATEGORY',
+                            padding: EdgeInsets.only(bottom: 8),
+                          ),
                           if (_selectedCategories.isNotEmpty)
                             GestureDetector(
                               onTap: () {
@@ -510,91 +455,33 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                             ),
                         ],
                       ),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: const Text('All'),
-                                visualDensity: VisualDensity.compact,
-                                selected: _selectedCategories.isEmpty,
-                                selectedColor: colorScheme.primary.withValues(
-                                  alpha: 0.15,
-                                ),
-                                labelStyle: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: _selectedCategories.isEmpty
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  color: _selectedCategories.isEmpty
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                                onSelected: (_) {
-                                  AppHaptics.selectionClick(context);
-                                  setState(() => _selectedCategories.clear());
-                                },
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(100),
-                                ),
-                                showCheckmark: false,
-                              ),
-                            ),
-                            ...availableCategories.map((cat) {
-                              final isSelected = _selectedCategories.contains(
-                                cat,
-                              );
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text(cat),
-                                  visualDensity: VisualDensity.compact,
-                                  selected: isSelected,
-                                  selectedColor: colorScheme.primary.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  labelStyle: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: isSelected
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                    color: isSelected
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurfaceVariant,
-                                  ),
-                                  onSelected: (selected) {
-                                    AppHaptics.selectionClick(context);
-                                    setState(() {
-                                      if (selected) {
-                                        _selectedCategories.add(cat);
-                                      } else {
-                                        _selectedCategories.remove(cat);
-                                      }
-                                    });
-                                  },
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(100),
-                                  ),
-                                  showCheckmark: false,
-                                ),
-                              );
-                            }),
-                          ],
-                        ),
+                      CategoryChoiceChipBar(
+                        categories: availableCategories,
+                        selectedCategories: _selectedCategories,
+                        onClear: () =>
+                            setState(() => _selectedCategories.clear()),
+                        onToggle: (cat, selected) {
+                          setState(() {
+                            if (selected) {
+                              _selectedCategories.add(cat);
+                            } else {
+                              _selectedCategories.remove(cat);
+                            }
+                          });
+                        },
                       ),
                       const SizedBox(height: 22),
 
                       // Date Range Section (same UI & position as Filter Transactions)
-                      _buildSectionHeader('DATE RANGE'),
+                      const FilterSectionLabel(
+                        'DATE RANGE',
+                        padding: EdgeInsets.only(bottom: 8),
+                      ),
                       DateRangeSelector(
                         startDate: _startDate,
                         endDate: _endDate,
                         onRangeChanged: (start, end) {
                           setState(() {
-                            _datePreset = 'Custom';
                             _startDate = start;
                             _endDate = end;
                           });
@@ -610,7 +497,6 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                             onTap: _selectCustomDateRange,
                             onClear: () => setState(() {
                               _startDate = null;
-                              _datePreset = 'Custom';
                             }),
                           ),
                           const SizedBox(width: 12),
@@ -621,7 +507,6 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                             onTap: _selectCustomDateRange,
                             onClear: () => setState(() {
                               _endDate = null;
-                              _datePreset = 'Custom';
                             }),
                           ),
                         ],
@@ -730,21 +615,6 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.8,
-          color: Theme.of(context).colorScheme.primary,
         ),
       ),
     );

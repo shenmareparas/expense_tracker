@@ -16,7 +16,7 @@ import '../../viewmodels/transaction_viewmodel.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/category_chip_picker.dart';
 import '../../widgets/confirm_dialog.dart';
-import '../../widgets/math_operations_bar.dart';
+import '../../widgets/form_primitives.dart';
 import '../../widgets/quick_date_time_row.dart';
 import 'widgets/split_options_sheet.dart';
 import 'widgets/split_partner_picker_sheet.dart';
@@ -84,7 +84,6 @@ class _AddSplitPageState extends State<AddSplitPage> {
       if (!_amountFocusNode.hasFocus) {
         _evaluateAmount();
       }
-      if (mounted) setState(() {});
     });
 
     if (widget.splitExpense != null) {
@@ -918,16 +917,6 @@ class _AddSplitPageState extends State<AddSplitPage> {
         builder: (context, categoryVM, splitVM, child) {
           final isSaving = splitVM.isSaving;
           final categories = categoryVM.expenseCategories;
-          final impact = computeSplitImpactSummary(
-            totalAmount: _totalAmount,
-            iPaid: _iPaid,
-            includeMeInSplit: _includeMeInSplit,
-            currentUserName: splitVM.currentUserDisplayName,
-            selectedPartners: _selectedPartners,
-            payerPartner: _payerPartner,
-            shareForMember: _getComputedShareForMember,
-            mode: _splitMode,
-          );
 
           return Column(
             children: [
@@ -942,129 +931,45 @@ class _AddSplitPageState extends State<AddSplitPage> {
                     const SizedBox(height: 16),
 
                     // 2. Hero always-visible ₹ Amount Card
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _amountFocusNode.requestFocus(),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 18,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(
-                            alpha: isDark ? 0.10 : 0.05,
-                          ),
-                          borderRadius: AppRadii.xlBorder,
-                          border: Border.all(
-                            color: _amountFocusNode.hasFocus
-                                ? accentColor.withValues(alpha: 0.45)
-                                : accentColor.withValues(alpha: 0.16),
-                            width: _amountFocusNode.hasFocus ? 1.6 : 1,
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  '₹',
-                                  style: TextStyle(
-                                    fontSize: 34,
-                                    fontWeight: FontWeight.w700,
-                                    color: accentColor.withValues(alpha: 0.85),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                IntrinsicWidth(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      minWidth: 90,
-                                      maxWidth: 260,
-                                    ),
-                                    child: TextField(
-                                      controller: _amountController,
-                                      focusNode: _amountFocusNode,
-                                      textInputAction: TextInputAction.done,
-                                      textAlign: TextAlign.center,
-                                      onSubmitted: (_) => _evaluateAmount(),
-                                      onTapOutside: (_) {
-                                        _evaluateAmount();
-                                        FocusScope.of(context).unfocus();
-                                      },
-                                      onChanged: (_) => setState(() {}),
-                                      style: TextStyle(
-                                        fontSize: 42,
-                                        fontWeight: FontWeight.w800,
-                                        color: accentColor,
-                                        letterSpacing: -0.8,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText: '0',
-                                        hintStyle: TextStyle(
-                                          fontSize: 42,
-                                          fontWeight: FontWeight.w700,
-                                          color: accentColor.withValues(
-                                            alpha: 0.28,
-                                          ),
-                                        ),
-                                        border: InputBorder.none,
-                                        isDense: true,
-                                        contentPadding: EdgeInsets.zero,
-                                      ),
-                                      keyboardType:
-                                          const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                          ),
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.allow(
-                                          RegExp(r'[0-9+\-*/÷×−().\s]'),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
-                      child: _amountFocusNode.hasFocus
-                          ? MathOperationsBar(
-                              controller: _amountController,
-                              focusNode: _amountFocusNode,
-                              onOperationApplied: () {
-                                if (mounted) setState(() {});
-                              },
-                            )
-                          : const SizedBox.shrink(),
+                    HeroAmountInputCard(
+                      controller: _amountController,
+                      focusNode: _amountFocusNode,
+                      accentColor: accentColor,
+                      onEvaluate: _evaluateAmount,
                     ),
                     const SizedBox(height: 16),
 
                     // 3. Interactive Split Sentence + Net Impact Summary
-                    SplitSummaryCard(
-                      payerDisplayName: _payerDisplayName,
-                      splitModeSummary: _splitModeSummary,
-                      calculationSubtext: _splitCalculationSubtext,
-                      netImpactLabel: impact?.label,
-                      netImpactPositive: impact?.positive,
-                      onChoosePayer: _showChoosePayerSheet,
-                      onChooseSplitOptions: _showChooseSplitOptionsSheet,
+                    ListenableBuilder(
+                      listenable: _amountController,
+                      builder: (context, _) {
+                        final liveImpact = computeSplitImpactSummary(
+                          totalAmount: _totalAmount,
+                          iPaid: _iPaid,
+                          includeMeInSplit: _includeMeInSplit,
+                          currentUserName: splitVM.currentUserDisplayName,
+                          selectedPartners: _selectedPartners,
+                          payerPartner: _payerPartner,
+                          shareForMember: _getComputedShareForMember,
+                          mode: _splitMode,
+                        );
+                        return SplitSummaryCard(
+                          payerDisplayName: _payerDisplayName,
+                          splitModeSummary: _splitModeSummary,
+                          calculationSubtext: _splitCalculationSubtext,
+                          netImpactLabel: liveImpact?.label,
+                          netImpactPositive: liveImpact?.positive,
+                          onChoosePayer: _showChoosePayerSheet,
+                          onChooseSplitOptions: _showChooseSplitOptionsSheet,
+                        );
+                      },
                     ),
                     const SizedBox(height: 20),
 
                     // 4. Description
-                    _buildSectionLabel('DESCRIPTION'),
+                    const FormSectionLabel('DESCRIPTION'),
                     TextField(
                       controller: _descriptionController,
-                      onChanged: (_) => setState(() {}),
                       maxLength: 200,
                       maxLengthEnforcement: MaxLengthEnforcement.enforced,
                       textCapitalization: TextCapitalization.sentences,
@@ -1075,28 +980,12 @@ class _AddSplitPageState extends State<AddSplitPage> {
                           color: accentColor,
                         ),
                         counterText: '',
-                        filled: true,
-                        fillColor: isDark
-                            ? Colors.white.withValues(alpha: 0.05)
-                            : theme.colorScheme.surfaceContainerHighest
-                                  .withValues(alpha: 0.4),
-                        border: OutlineInputBorder(
-                          borderRadius: AppRadii.mdBorder,
-                          borderSide: BorderSide.none,
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: AppRadii.mdBorder,
-                          borderSide: BorderSide(
-                            color: accentColor.withValues(alpha: 0.5),
-                            width: 1.6,
-                          ),
-                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
 
                     // 5. Category chip picker
-                    _buildSectionLabel('CATEGORY'),
+                    const FormSectionLabel('CATEGORY'),
                     CategoryChipPicker(
                       categories: categories,
                       selectedCategory: _category,
@@ -1105,7 +994,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
                     const SizedBox(height: 20),
 
                     // 6. Payment Method
-                    _buildSectionLabel('PAYMENT METHOD'),
+                    const FormSectionLabel('PAYMENT METHOD'),
                     SegmentedButton<String>(
                       segments: const [
                         ButtonSegment(
@@ -1139,7 +1028,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
                     const SizedBox(height: 20),
 
                     // 7. Quick Date & Time row
-                    _buildSectionLabel('DATE & TIME'),
+                    const FormSectionLabel('DATE & TIME'),
                     QuickDateTimeRow(
                       selectedDate: _selectedDate,
                       selectedTime: _selectedTime,
@@ -1151,55 +1040,22 @@ class _AddSplitPageState extends State<AddSplitPage> {
               ),
 
               // Sticky Bottom Save Bar
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                decoration: BoxDecoration(
-                  color: theme.scaffoldBackgroundColor,
-                  border: Border(top: BorderSide(color: semantics.cardBorder)),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: FilledButton.icon(
-                      onPressed: (_isFormValid && !isSaving)
-                          ? _saveEntry
-                          : null,
-                      style: FilledButton.styleFrom(
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: AppRadii.lgBorder,
-                        ),
-                      ),
-                      icon: isSaving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Icon(
-                              isEditing
-                                  ? Icons.check_rounded
-                                  : Icons.call_split_rounded,
-                              size: 20,
-                            ),
-                      label: Text(
-                        isSaving
-                            ? (isEditing ? 'Updating...' : 'Saving...')
-                            : (isEditing
-                                  ? 'Update Split Expense'
-                                  : 'Save Split Expense'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
+              ListenableBuilder(
+                listenable: Listenable.merge([
+                  _amountController,
+                  _descriptionController,
+                ]),
+                builder: (context, _) => StickySubmitBar(
+                  onPressed: _isFormValid ? _saveEntry : null,
+                  isSaving: isSaving,
+                  icon: isEditing
+                      ? Icons.check_rounded
+                      : Icons.call_split_rounded,
+                  label: isSaving
+                      ? (isEditing ? 'Updating...' : 'Saving...')
+                      : (isEditing
+                            ? 'Update Split Expense'
+                            : 'Save Split Expense'),
                 ),
               ),
             ],
@@ -1345,21 +1201,6 @@ class _AddSplitPageState extends State<AddSplitPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildSectionLabel(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.9,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
       ),
     );
   }

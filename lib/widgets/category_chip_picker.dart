@@ -180,38 +180,43 @@ class _CategoryChipPickerState extends State<CategoryChipPicker> {
           width: 1.4,
         ),
       ),
-      child: InkWell(
-        onTap: () {
-          AppHaptics.selectionClick(context);
-          widget.onSelected(category);
-        },
+      child: Material(
+        type: MaterialType.transparency,
         borderRadius: AppRadii.pillBorder,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                visual.icon,
-                size: 16,
-                color: isSelected
-                    ? visual.color
-                    : theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                category,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            AppHaptics.selectionClick(context);
+            widget.onSelected(category);
+          },
+          borderRadius: AppRadii.pillBorder,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  visual.icon,
+                  size: 16,
                   color: isSelected
-                      ? (isDark
-                            ? Color.lerp(visual.color, Colors.white, 0.3)
-                            : Color.lerp(visual.color, Colors.black, 0.2))
-                      : theme.colorScheme.onSurface,
+                      ? visual.color
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
-              ),
-            ],
+                const SizedBox(width: 6),
+                Text(
+                  category,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected
+                        ? (isDark
+                              ? Color.lerp(visual.color, Colors.white, 0.3)
+                              : Color.lerp(visual.color, Colors.black, 0.2))
+                        : theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

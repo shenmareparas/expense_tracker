@@ -19,6 +19,15 @@ class PdfViewResult {
   const PdfViewResult({required this.success, required this.message});
 }
 
+/// Domain result returned by [PdfExportService.sharePdf], keeping platform
+/// plugin types (`share_plus`) encapsulated in the service layer.
+class PdfShareResult {
+  final bool dismissed;
+  final bool success;
+
+  const PdfShareResult({required this.success, this.dismissed = false});
+}
+
 /// Service responsible for generating, previewing, sharing, and saving PDF transaction statements.
 class PdfExportService {
   PdfExportService._();
@@ -455,7 +464,7 @@ class PdfExportService {
   }
 
   /// Directly shares the PDF via native share sheet (e.g. WhatsApp, Email, AirDrop) without saving to storage.
-  Future<ShareResult> sharePdf({
+  Future<PdfShareResult> sharePdf({
     required Uint8List bytes,
     String? fileName,
     String? subject,
@@ -465,12 +474,16 @@ class PdfExportService {
         fileName ??
         'statement_${_fileNameDateFormat.format(DateTime.now())}.pdf';
     final file = await _writeTempPdf(bytes, name);
-    return SharePlus.instance.share(
+    final result = await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'application/pdf', name: name)],
         subject: subject ?? 'Transactions Statement',
         sharePositionOrigin: sharePositionOrigin,
       ),
+    );
+    return PdfShareResult(
+      success: result.status == ShareResultStatus.success,
+      dismissed: result.status == ShareResultStatus.dismissed,
     );
   }
 

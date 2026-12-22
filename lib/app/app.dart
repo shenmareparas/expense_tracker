@@ -60,6 +60,59 @@ class MyApp extends StatelessWidget {
                 ),
                 useMaterial3: true,
                 extensions: const [AppSemanticColors.light],
+                filledButtonTheme: const FilledButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                outlinedButtonTheme: const OutlinedButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                textButtonTheme: const TextButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                elevatedButtonTheme: const ElevatedButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                iconButtonTheme: const IconButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                floatingActionButtonTheme: const FloatingActionButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                loadingIndicatorTheme: LoadingIndicatorThemeData(
+                  color: lightColorScheme.onPrimaryContainer,
+                  containerColor: lightColorScheme.primaryContainer,
+                ),
+                progressIndicatorTheme: ProgressIndicatorThemeData(
+                  borderRadius: AppRadii.pillBorder,
+                  linearTrackColor: lightColorScheme.outline.withValues(
+                    alpha: 0.12,
+                  ),
+                  stopIndicatorRadius: 0,
+                  trackGap: 4,
+                  // Opt into the modern M3 rounded progress indicator.
+                  // ignore: deprecated_member_use
+                  year2023: false,
+                ),
+                inputDecorationTheme: InputDecorationThemeData(
+                  filled: true,
+                  fillColor: lightColorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.4),
+                  border: const OutlineInputBorder(
+                    borderRadius: AppRadii.mdBorder,
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: const OutlineInputBorder(
+                    borderRadius: AppRadii.mdBorder,
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: AppRadii.mdBorder,
+                    borderSide: BorderSide(
+                      color: lightColorScheme.primary.withValues(alpha: 0.55),
+                      width: 1.6,
+                    ),
+                  ),
+                ),
                 appBarTheme: const AppBarTheme(
                   centerTitle: true,
                   elevation: 0,
@@ -95,11 +148,11 @@ class MyApp extends StatelessWidget {
                   insetPadding: AppDialogTokens.insetPadding,
                   actionsPadding: AppDialogTokens.actionsPadding,
                   constraints: AppDialogTokens.constraints,
-                  shape: RoundedRectangleBorder(
+                  shape: const RoundedRectangleBorder(
                     borderRadius: AppRadii.heroBorder,
                   ),
                 ),
-                snackBarTheme: SnackBarThemeData(
+                snackBarTheme: const SnackBarThemeData(
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(
                     borderRadius: AppRadii.mdBorder,
@@ -116,6 +169,56 @@ class MyApp extends StatelessWidget {
                   colorScheme: darkColorScheme,
                 ),
                 extensions: const [AppSemanticColors.dark],
+                filledButtonTheme: const FilledButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                outlinedButtonTheme: const OutlinedButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                textButtonTheme: const TextButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                elevatedButtonTheme: const ElevatedButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                iconButtonTheme: const IconButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                floatingActionButtonTheme: const FloatingActionButtonThemeData(
+                  variant: StyleVariant.material3Expressive,
+                ),
+                loadingIndicatorTheme: LoadingIndicatorThemeData(
+                  color: darkColorScheme.onPrimaryContainer,
+                  containerColor: darkColorScheme.primaryContainer,
+                ),
+                progressIndicatorTheme: ProgressIndicatorThemeData(
+                  borderRadius: AppRadii.pillBorder,
+                  linearTrackColor: Colors.white.withValues(alpha: 0.10),
+                  stopIndicatorRadius: 0,
+                  trackGap: 4,
+                  // Opt into the modern M3 rounded progress indicator.
+                  // ignore: deprecated_member_use
+                  year2023: false,
+                ),
+                inputDecorationTheme: InputDecorationThemeData(
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.05),
+                  border: const OutlineInputBorder(
+                    borderRadius: AppRadii.mdBorder,
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: const OutlineInputBorder(
+                    borderRadius: AppRadii.mdBorder,
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: AppRadii.mdBorder,
+                    borderSide: BorderSide(
+                      color: darkColorScheme.primary.withValues(alpha: 0.55),
+                      width: 1.6,
+                    ),
+                  ),
+                ),
                 appBarTheme: const AppBarTheme(
                   centerTitle: true,
                   elevation: 0,
@@ -159,7 +262,7 @@ class MyApp extends StatelessWidget {
                     ),
                   ),
                 ),
-                snackBarTheme: SnackBarThemeData(
+                snackBarTheme: const SnackBarThemeData(
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(
                     borderRadius: AppRadii.mdBorder,

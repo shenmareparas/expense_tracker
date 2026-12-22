@@ -24,7 +24,7 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   StreamSubscription<bool>? _authSubscription;
-  bool? _wasAuthenticated;
+  bool? _isAuthenticated;
 
   @override
   void initState() {
@@ -32,12 +32,12 @@ class _AuthGateState extends State<AuthGate> {
     final authVM = context.read<AuthViewModel>();
     _authSubscription = authVM.authStateChanges.listen((isAuthenticated) {
       if (!mounted) return;
-      if (_wasAuthenticated == true && !isAuthenticated) {
+      if (_isAuthenticated == true && !isAuthenticated) {
         context.read<TransactionViewModel>().reset();
         context.read<CategoryViewModel>().reset();
         context.read<SplitViewModel>().reset();
       }
-      _wasAuthenticated = isAuthenticated;
+      setState(() => _isAuthenticated = isAuthenticated);
     });
   }
 
@@ -57,21 +57,10 @@ class _AuthGateState extends State<AuthGate> {
       return const UpdatePasswordPage();
     }
 
-    return StreamBuilder<bool>(
-      stream: context.read<AuthViewModel>().authStateChanges,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(body: Center(child: LoadingIndicator()));
-        }
+    if (_isAuthenticated == null) {
+      return const Scaffold(body: Center(child: LoadingIndicator()));
+    }
 
-        final isAuthenticated = snapshot.data ?? false;
-
-        if (isAuthenticated) {
-          return const HomePage();
-        }
-
-        return const LoginPage();
-      },
-    );
+    return _isAuthenticated! ? const HomePage() : const LoginPage();
   }
 }

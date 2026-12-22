@@ -1,3 +1,5 @@
+import '../utils/split_text.dart';
+
 class TransactionModel {
   final String id;
   final String userId;
@@ -20,6 +22,27 @@ class TransactionModel {
     required this.transactionDate,
     required this.createdAt,
   });
+
+  /// True for synthetic borrower split obligations (`split_borrower_*`).
+  bool get isBorrowerSplit => SplitText.isBorrowerSplitId(id);
+
+  /// True for payer split personal transactions (`Split: ...` or `paymentMethod == 'split'`).
+  bool get isPayerSplit =>
+      !isBorrowerSplit &&
+      (SplitText.isExplicitSplitDescription(description) ||
+          paymentMethod == 'split');
+
+  /// True for either payer or borrower split entries.
+  bool get isSplit => isBorrowerSplit || isPayerSplit;
+
+  /// True for settlement reimbursement income entries.
+  bool get isSettlementIncome =>
+      type == 'income' && SplitText.isSettlementIncomeDescription(description);
+
+  /// True for settlement repayment expense entries.
+  bool get isSettlementExpense =>
+      type == 'expense' &&
+      SplitText.isSettlementExpenseDescription(description);
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
     return TransactionModel(

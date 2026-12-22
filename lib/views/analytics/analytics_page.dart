@@ -12,6 +12,7 @@ import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/theme_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
 import '../../widgets/empty_state_view.dart';
+import '../../widgets/expressive_refresh_indicator.dart';
 import 'widgets/analytics_category_breakdown.dart';
 import 'widgets/analytics_charts.dart';
 import 'widgets/analytics_hero_card.dart';
@@ -126,8 +127,27 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       _ => startOfToday.subtract(const Duration(days: 6)),
     };
 
-    final vm = Provider.of<TransactionViewModel>(context, listen: false);
+    final vm = context.read<TransactionViewModel>();
     vm.loadAnalyticsSnapshot(startDate: startDate, endDate: endOfToday);
+  }
+
+  Future<void> _refreshAnalyticsSnapshot(String period) async {
+    if (period == 'custom') return;
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+    final startDate = switch (period) {
+      '7days' => startOfToday.subtract(const Duration(days: 6)),
+      '30days' => startOfToday.subtract(const Duration(days: 29)),
+      'month' => DateTime(now.year, now.month, 1),
+      'year' => DateTime(now.year, 1, 1),
+      _ => startOfToday.subtract(const Duration(days: 6)),
+    };
+    await context.read<TransactionViewModel>().loadAnalyticsSnapshot(
+      startDate: startDate,
+      endDate: endOfToday,
+      forceRefresh: true,
+    );
   }
 
   void _changeTimePeriod(String period) {
@@ -287,6 +307,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       (vm) => vm.analyticsTabOrder,
     );
 
+    if (!widget.isActive) {
+      return const SizedBox.shrink();
+    }
     return Consumer3<TransactionViewModel, CategoryViewModel, SplitViewModel>(
       builder: (context, viewModel, categoryViewModel, splitViewModel, child) {
         final rawTransactions = viewModel.analyticsTransactions;
@@ -427,12 +450,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         final isMonthly =
             _selectedTimePeriod == 'year' || end.difference(start).inDays > 65;
 
-        return RefreshIndicator(
+        return ExpressiveRefreshIndicator(
           onRefresh: () async {
-            await viewModel.loadTransactions(forceRefresh: true);
-            await categoryViewModel.loadCategories(forceRefresh: true);
-            await splitViewModel.loadSplitExpenses(forceRefresh: true);
-            _applyFiltersSilently(_selectedTimePeriod);
+            await Future.wait([
+              viewModel.loadTransactions(forceRefresh: true),
+              categoryViewModel.loadCategories(forceRefresh: true),
+              splitViewModel.loadSplitExpenses(forceRefresh: true),
+            ]);
+            await _refreshAnalyticsSnapshot(_selectedTimePeriod);
           },
           child: ListView(
             controller: widget.scrollController,

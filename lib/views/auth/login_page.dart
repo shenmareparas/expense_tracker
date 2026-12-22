@@ -37,7 +37,7 @@ class _LoginPageState extends State<LoginPage> {
     FocusManager.instance.primaryFocus?.unfocus();
     AppHaptics.mediumImpact(context);
 
-    final authViewModel = Provider.of<AuthViewModel>(context, listen: false);
+    final authViewModel = context.read<AuthViewModel>();
     final bool success;
 
     if (_isSignUp) {
@@ -70,7 +70,7 @@ class _LoginPageState extends State<LoginPage> {
       _isSignUp = !_isSignUp;
       _formKey.currentState?.reset();
     });
-    Provider.of<AuthViewModel>(context, listen: false).clearError();
+    context.read<AuthViewModel>().clearError();
   }
 
   @override
@@ -276,8 +276,6 @@ class _LoginPageState extends State<LoginPage> {
     int? maxLength,
     String? Function(String?)? validator,
   }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     return TextFormField(
       controller: controller,
       maxLength: maxLength,
@@ -294,21 +292,6 @@ class _LoginPageState extends State<LoginPage> {
         prefixIcon: Icon(icon, size: 21),
         suffixIcon: suffixIcon,
         counterText: '',
-        filled: true,
-        fillColor: isDark
-            ? Colors.white.withValues(alpha: 0.05)
-            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        border: OutlineInputBorder(
-          borderRadius: AppRadii.mdBorder,
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: AppRadii.mdBorder,
-          borderSide: BorderSide(
-            color: theme.colorScheme.primary.withValues(alpha: 0.55),
-            width: 1.6,
-          ),
-        ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
           vertical: 16,

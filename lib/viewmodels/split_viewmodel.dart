@@ -10,6 +10,7 @@ import '../models/transaction.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../utils/exceptions.dart';
+import '../utils/split_text.dart';
 import 'transaction_viewmodel.dart';
 
 /// Pre-aggregated balance summary between the current user and one partner.
@@ -111,6 +112,7 @@ class SplitViewModel extends ChangeNotifier {
     _lastSettlementByPartner.clear();
     _partnerBalanceCache = null;
     _partnerBalanceCacheUserId = null;
+    _payerSplitsByDescCache = null;
     _cachedTotalOwedToUser = 0.0;
     _cachedTotalUserOwes = 0.0;
     _isLoading = false;
@@ -138,20 +140,22 @@ class SplitViewModel extends ChangeNotifier {
     _invalidateProfilesCache();
     _partnerBalanceCache = null;
     _partnerBalanceCacheUserId = null;
+    _payerSplitsByDescCache = null;
   }
 
   /// Display name of the currently signed-in user (name from metadata, or email prefix, or 'You').
   String get currentUserDisplayName {
     final user = _authService.currentUser;
     final name = user?.userMetadata?['name'] as String?;
-    if (name != null && name.trim().isNotEmpty) return name;
+    if (name != null && name.trim().isNotEmpty) return name.trim();
     final email = user?.email ?? '';
     return email.isNotEmpty ? email.split('@').first : 'You';
   }
 
-  // ── Computed Balances ───────────────────────────────────────────────
+  // ── Computed Balances & Lookup Indexes ─────────────────────────────
 
   Map<String, PartnerBalanceSummary>? _partnerBalanceCache;
+  Map<String, List<SplitExpenseModel>>? _payerSplitsByDescCache;
   String? _partnerBalanceCacheUserId;
   double _cachedTotalOwedToUser = 0.0;
   double _cachedTotalUserOwes = 0.0;
@@ -161,7 +165,20 @@ class SplitViewModel extends ChangeNotifier {
     _stateVersion++;
     _partnerBalanceCache = null;
     _partnerBalanceCacheUserId = null;
+    _payerSplitsByDescCache = null;
     super.notifyListeners();
+  }
+
+  Map<String, List<SplitExpenseModel>> _ensurePayerSplitsIndex() {
+    final cached = _payerSplitsByDescCache;
+    if (cached != null) return cached;
+    final index = <String, List<SplitExpenseModel>>{};
+    for (final s in _splitExpenses) {
+      final key = '${s.payerId}:${s.description.trim().toLowerCase()}';
+      index.putIfAbsent(key, () => <SplitExpenseModel>[]).add(s);
+    }
+    _payerSplitsByDescCache = index;
+    return index;
   }
 
   void _ensurePartnerBalanceCache() {
@@ -562,15 +579,13 @@ class SplitViewModel extends ChangeNotifier {
 
   /// Returns all sister split expenses belonging to the same overall bill/event.
   List<SplitExpenseModel> getSisterSplits(SplitExpenseModel split) {
-    final list = _splitExpenses.where((s) {
-      final samePayer = s.payerId == split.payerId;
-      final sameDesc =
-          s.description.trim().toLowerCase() ==
-          split.description.trim().toLowerCase();
+    final key = '${split.payerId}:${split.description.trim().toLowerCase()}';
+    final candidates = _ensurePayerSplitsIndex()[key] ?? const [];
+    final list = candidates.where((s) {
       final sameTotal = (s.totalAmount - split.totalAmount).abs() < 0.05;
       final sameDate =
           s.expenseDate.difference(split.expenseDate).inMinutes.abs() < 5;
-      return samePayer && sameDesc && sameTotal && sameDate;
+      return sameTotal && sameDate;
     }).toList();
 
     if (list.isEmpty || !list.any((s) => s.id == split.id)) {
@@ -594,19 +609,9 @@ class SplitViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Preserve settled status for participants whose share amount is unchanged.
-      final oldByParticipantKey = <String, SplitExpenseModel>{};
-      for (final s in _splitExpenses) {
-        if (oldSplitIds.contains(s.id)) {
-          oldByParticipantKey['${s.payerId}:${s.borrowerId}'] = s;
-        }
-      }
-
-      // Batch-delete all old splits in a single round-trip instead of N sequential calls.
-      await _databaseService.deleteSplitExpenses(oldSplitIds);
-      _splitExpenses.removeWhere((s) => oldSplitIds.contains(s.id));
-
-      final newSplits = await _databaseService.addCustomMultipleSplitExpenses(
+      final oldIdSet = oldSplitIds.toSet();
+      final resolvedNewSplits = await _databaseService.replaceSplitExpenseGroup(
+        oldSplitIds: oldSplitIds,
         borrowerSplits: borrowerSplits,
         totalAmount: totalAmount,
         description: description,
@@ -616,26 +621,7 @@ class SplitViewModel extends ChangeNotifier {
         payerId: payerId,
       );
 
-      final settledNewIds = <String>[];
-      final resolvedNewSplits = newSplits.map((newSplit) {
-        final old =
-            oldByParticipantKey['${newSplit.payerId}:${newSplit.borrowerId}'];
-        if (old != null &&
-            old.status == 'settled' &&
-            (old.amount - newSplit.amount).abs() < 0.05) {
-          settledNewIds.add(newSplit.id);
-          return newSplit.copyWith(status: 'settled');
-        }
-        return newSplit;
-      }).toList();
-
-      if (settledNewIds.isNotEmpty) {
-        await _databaseService.updateSplitExpenseStatusBatch(
-          ids: settledNewIds,
-          status: 'settled',
-        );
-      }
-
+      _splitExpenses.removeWhere((s) => oldIdSet.contains(s.id));
       _splitExpenses.insertAll(0, resolvedNewSplits);
       return true;
     } catch (e) {
@@ -798,17 +784,8 @@ class SplitViewModel extends ChangeNotifier {
     }
   }
 
-  static String extractSplitDescription(String txDesc) {
-    var desc = txDesc.trim();
-    if (desc.toLowerCase().startsWith('split:')) {
-      desc = desc.substring(6).trim();
-    }
-    final parenIndex = desc.lastIndexOf(' (');
-    if (parenIndex != -1 && desc.endsWith(')')) {
-      desc = desc.substring(0, parenIndex).trim();
-    }
-    return desc;
-  }
+  static String extractSplitDescription(String txDesc) =>
+      SplitText.extractDescription(txDesc);
 
   /// Returns the current user's individual financial share for a split expense transaction,
   /// or null if the transaction is not recognized as a split expense.
@@ -817,11 +794,17 @@ class SplitViewModel extends ChangeNotifier {
     if (uid == null) return null;
 
     final desc = t.description?.trim() ?? '';
-    final isExplicitSplit = desc.toLowerCase().startsWith('split:');
-    final cleanDesc = extractSplitDescription(desc).toLowerCase();
+    final isExplicitSplit = SplitText.isExplicitSplitDescription(desc);
+    final cleanDesc = SplitText.extractDescription(desc).toLowerCase();
+
+    // Fast path via indexed exact-description bucket before falling back.
+    final index = _ensurePayerSplitsIndex();
+    final exactCandidates = !isExplicitSplit
+        ? (index['$uid:$cleanDesc'] ?? const <SplitExpenseModel>[])
+        : _splitExpenses;
 
     // Match candidate splits where the current user was the payer
-    final matchingSplits = _splitExpenses.where((s) {
+    final matchingSplits = exactCandidates.where((s) {
       if (s.payerId != uid) return false;
       final sDesc = s.description.trim().toLowerCase();
       final dateDiff = s.expenseDate
@@ -1228,8 +1211,8 @@ class SplitViewModel extends ChangeNotifier {
       return matchesUser && matchesDesc && (matchesDate || matchesAmount);
     }).toList();
 
-    for (final s in matchingSplits) {
-      await deleteSplitExpense(s.id);
+    if (matchingSplits.isNotEmpty) {
+      await deleteSplitExpenseGroup(matchingSplits.map((s) => s.id).toList());
     }
   }
 
@@ -1267,31 +1250,34 @@ class SplitViewModel extends ChangeNotifier {
       return matchesUser && matchesDesc && (matchesDate || matchesAmount);
     }).toList();
 
-    for (final s in matchingSplits) {
-      final double newAmount;
-      if (s.totalAmount > 0 && s.amount > 0) {
-        final ratio = s.amount / s.totalAmount;
-        newAmount = double.parse(
-          (transaction.amount * ratio).toStringAsFixed(2),
-        );
-      } else {
-        newAmount = s.amount;
-      }
+    if (matchingSplits.isEmpty) return;
+    await Future.wait(
+      matchingSplits.map((s) {
+        final double newAmount;
+        if (s.totalAmount > 0 && s.amount > 0) {
+          final ratio = s.amount / s.totalAmount;
+          newAmount = double.parse(
+            (transaction.amount * ratio).toStringAsFixed(2),
+          );
+        } else {
+          newAmount = s.amount;
+        }
 
-      await updateSplitExpense(
-        id: s.id,
-        borrowerId: s.borrowerId,
-        amount: newAmount,
-        totalAmount: transaction.amount,
-        description: updatedSplitDesc.isNotEmpty
-            ? updatedSplitDesc
-            : s.description,
-        category: transaction.category,
-        expenseDate: transaction.transactionDate,
-        isPayer: true,
-        payerId: s.payerId,
-      );
-    }
+        return updateSplitExpense(
+          id: s.id,
+          borrowerId: s.borrowerId,
+          amount: newAmount,
+          totalAmount: transaction.amount,
+          description: updatedSplitDesc.isNotEmpty
+              ? updatedSplitDesc
+              : s.description,
+          category: transaction.category,
+          expenseDate: transaction.transactionDate,
+          isPayer: true,
+          payerId: s.payerId,
+        );
+      }),
+    );
   }
 
   /// Tracks the most recent settlement batch per partner so we can undo specifically those expenses.
@@ -1367,7 +1353,7 @@ class SplitViewModel extends ChangeNotifier {
         createdTxId = newTx.id;
 
         if (transactionVM != null) {
-          transactionVM.loadTransactions();
+          transactionVM.insertCreatedTransaction(newTx);
         }
       }
 

@@ -33,7 +33,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     AppHaptics.mediumImpact(context);
 
     final email = _emailController.text.trim();
-    final authViewModel = Provider.of<AuthViewModel>(context, listen: false);
+    final authViewModel = context.read<AuthViewModel>();
     final success = await authViewModel.sendResetPasswordLink(email);
 
     if (!mounted) return;
@@ -57,7 +57,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
     final email = _emailController.text.trim();
     final code = _otpController.text.trim();
-    final authViewModel = Provider.of<AuthViewModel>(context, listen: false);
+    final authViewModel = context.read<AuthViewModel>();
     final success = await authViewModel.verifyRecoveryOtp(
       email: email,
       token: code,
@@ -78,7 +78,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final primary = theme.colorScheme.primary;
 
     return AuthCardShell(
@@ -123,21 +122,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 if (!text.contains('@')) return 'Enter a valid email address';
                 return null;
               },
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Email',
-                prefixIcon: const Icon(Icons.mail_outline_rounded, size: 21),
+                prefixIcon: Icon(Icons.mail_outline_rounded, size: 21),
                 counterText: '',
-                filled: true,
-                fillColor: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.4,
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: AppRadii.mdBorder,
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
+                contentPadding: EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 16,
                 ),
@@ -161,20 +150,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   if (text.length != 6) return 'Enter the 6-digit OTP code';
                   return null;
                 },
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: '6-Digit OTP',
                   counterText: '',
-                  filled: true,
-                  fillColor: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : theme.colorScheme.surfaceContainerHighest.withValues(
-                          alpha: 0.4,
-                        ),
-                  border: OutlineInputBorder(
-                    borderRadius: AppRadii.mdBorder,
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
+                  contentPadding: EdgeInsets.symmetric(
                     horizontal: 18,
                     vertical: 16,
                   ),
