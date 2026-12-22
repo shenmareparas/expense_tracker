@@ -894,4 +894,116 @@ void main() {
       expect(analyticsTxs.first.amount, 50.0);
     });
   });
+
+  group('SplitViewModel.calculateNetAmountForTransactions', () {
+    test('uses only the user share for payer splits, includes borrower splits, and excludes settlements', () {
+      final viewModel = SplitViewModel();
+      const currentUserId = 'user-me';
+      final day = DateTime(2026, 12, 22, 21, 8);
+
+      final payerSplit = SplitExpenseModel(
+        id: 'split-payer-1',
+        payerId: currentUserId,
+        borrowerId: 'friend-1',
+        amount: 180.0,
+        totalAmount: 360.0,
+        description: 'Chicken Thali x2',
+        category: 'Food',
+        status: 'pending',
+        expenseDate: day,
+        createdAt: day,
+      );
+
+      final partnerPaidFullSplit = SplitExpenseModel(
+        id: 'split-payer-full-1',
+        payerId: currentUserId,
+        borrowerId: 'friend-1',
+        amount: 100.0,
+        totalAmount: 100.0,
+        description: 'Friend Cab',
+        category: 'Transport',
+        status: 'pending',
+        expenseDate: day,
+        createdAt: day,
+      );
+
+      viewModel.setMockData(
+        splitExpenses: [payerSplit, partnerPaidFullSplit],
+        mockUserId: currentUserId,
+      );
+
+      final txs = [
+        TransactionModel(
+          id: 'tx-popcorn',
+          userId: currentUserId,
+          amount: 30.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Popcorn',
+          paymentMethod: 'upi',
+          transactionDate: day,
+          createdAt: day,
+        ),
+        TransactionModel(
+          id: 'tx-chicken',
+          userId: currentUserId,
+          amount: 360.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Split: Chicken Thali x2 (Anshul Choudhari)',
+          paymentMethod: 'upi',
+          transactionDate: day,
+          createdAt: day,
+        ),
+        TransactionModel(
+          id: 'tx-friend-cab',
+          userId: currentUserId,
+          amount: 100.0,
+          type: 'expense',
+          category: 'Transport',
+          description: 'Split: Friend Cab (Anshul Choudhari)',
+          paymentMethod: 'upi',
+          transactionDate: day,
+          createdAt: day,
+        ),
+        TransactionModel(
+          id: 'split_borrower_b1',
+          userId: currentUserId,
+          amount: 50.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Split: Tea',
+          paymentMethod: 'upi',
+          transactionDate: day,
+          createdAt: day,
+        ),
+        TransactionModel(
+          id: 'tx-settlement-from',
+          userId: currentUserId,
+          amount: 200.0,
+          type: 'income',
+          category: 'Settlement',
+          description: 'Settlement from Anshul Choudhari',
+          paymentMethod: 'upi',
+          transactionDate: day,
+          createdAt: day,
+        ),
+        TransactionModel(
+          id: 'tx-settlement-to',
+          userId: currentUserId,
+          amount: 75.0,
+          type: 'expense',
+          category: 'Settlement',
+          description: 'Settlement to Anshul Choudhari',
+          paymentMethod: 'upi',
+          transactionDate: day,
+          createdAt: day,
+        ),
+      ];
+
+      // -(30 + 180 + 0 + 50) = -260 (settlements excluded)
+      expect(viewModel.calculateNetAmountForTransactions(txs), closeTo(-260.0, 0.001));
+    });
+  });
 }
+

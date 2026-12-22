@@ -1066,6 +1066,40 @@ class SplitViewModel extends ChangeNotifier {
     return adjusted;
   }
 
+  /// Calculates the net amount for a pre-filtered list of transactions (such as
+  /// a single day's feed group) using only the current user's individual share:
+  /// - Payer split expenses use [getUserShareForSplitTransaction] instead of the full bill.
+  /// - Borrower split obligations (`split_borrower_*`) count as the user's expense share.
+  /// - Settlement reimbursements/repayments are excluded to avoid double-counting.
+  double calculateNetAmountForTransactions(
+    List<TransactionModel> transactions,
+  ) {
+    double net = 0;
+
+    for (final t in transactions) {
+      final descLower = (t.description ?? '').trim().toLowerCase();
+
+      if (t.type == 'income') {
+        if (descLower.startsWith('settlement from') ||
+            descLower.startsWith('split settlement from')) {
+          continue;
+        }
+        net += t.amount;
+      } else if (t.id.startsWith('split_borrower_')) {
+        net -= t.amount;
+      } else {
+        if (descLower.startsWith('settlement to') ||
+            descLower.startsWith('split settlement to')) {
+          continue;
+        }
+        final userShare = getUserShareForSplitTransaction(t);
+        net -= userShare ?? t.amount;
+      }
+    }
+
+    return net;
+  }
+
   Future<void> deleteSplitExpense(
     String id, {
     TransactionViewModel? transactionVM,

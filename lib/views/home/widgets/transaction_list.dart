@@ -124,12 +124,7 @@ class _TransactionListViewState extends State<TransactionListView> {
     final sortedDays = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
     for (final day in sortedDays) {
       final items = grouped[day]!;
-      double dailyNet = 0;
-      for (final t in items) {
-        if (!t.id.startsWith('split_borrower_')) {
-          dailyNet += t.type == 'income' ? t.amount : -t.amount;
-        }
-      }
+      final dailyNet = splitViewModel.calculateNetAmountForTransactions(items);
       final label = day == today
           ? 'Today'
           : day == yesterday
