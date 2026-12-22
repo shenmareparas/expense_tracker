@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/category.dart';
-import '../../models/split_expense.dart';
 import '../../models/transaction.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/currency_formatter.dart';
@@ -20,7 +19,8 @@ import 'widgets/analytics_insights_grid.dart';
 
 class AnalyticsPage extends StatefulWidget {
   final ScrollController? scrollController;
-  const AnalyticsPage({super.key, this.scrollController});
+  final bool isActive;
+  const AnalyticsPage({super.key, this.scrollController, this.isActive = true});
 
   @override
   State<AnalyticsPage> createState() => _AnalyticsPageState();
@@ -43,8 +43,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   }
 
   // Memoization cache
-  List<TransactionModel>? _memoizedRawTransactions;
-  List<SplitExpenseModel>? _memoizedSplitExpenses;
+  int _memoizedTxVersion = -1;
+  int _memoizedSplitVersion = -1;
   DateTime? _memoizedTransformStartDate;
   DateTime? _memoizedTransformEndDate;
   List<TransactionModel> _transformedTransactions = [];
@@ -57,8 +57,6 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   DateTime? _memoizedStartDate;
   DateTime? _memoizedEndDate;
 
-  double _totalIncome = 0;
-  double _totalExpense = 0;
   double _filteredIncome = 0;
   double _filteredExpense = 0;
   double _filteredNetBalance = 0;
@@ -94,12 +92,23 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _applyFiltersSilently(_selectedTimePeriod);
-      final splitVM = Provider.of<SplitViewModel>(context, listen: false);
-      if (splitVM.splitExpenses.isEmpty) {
-        splitVM.loadSplitExpenses();
+      if (widget.isActive) {
+        _applyFiltersSilently(_selectedTimePeriod);
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant AnalyticsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      final vm = Provider.of<TransactionViewModel>(context, listen: false);
+      if (!vm.hasAnalyticsSnapshot &&
+          !vm.isLoadingAnalytics &&
+          _selectedTimePeriod != 'custom') {
+        _applyFiltersSilently(_selectedTimePeriod);
+      }
+    }
   }
 
   void _applyFiltersSilently(String period) {
@@ -107,15 +116,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
     final now = DateTime.now();
     final startOfToday = DateTime(now.year, now.month, now.day);
-    final endOfToday = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      23,
-      59,
-      59,
-      999,
-    );
+    final endOfToday = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
 
     final startDate = switch (period) {
       '7days' => startOfToday.subtract(const Duration(days: 6)),
@@ -173,7 +174,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       },
     );
 
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _selectedTimePeriod = 'custom';
         _selectedCategoryFilters.clear();
@@ -289,21 +290,22 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     return Consumer3<TransactionViewModel, CategoryViewModel, SplitViewModel>(
       builder: (context, viewModel, categoryViewModel, splitViewModel, child) {
         final rawTransactions = viewModel.analyticsTransactions;
-        if (!viewModel.hasAnalyticsSnapshot &&
+        if (widget.isActive &&
+            !viewModel.hasAnalyticsSnapshot &&
             !viewModel.isLoadingAnalytics &&
             viewModel.errorMessage == null &&
             _selectedTimePeriod != 'custom') {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted || !widget.isActive) return;
             _applyFiltersSilently(_selectedTimePeriod);
           });
         }
-        if (_memoizedRawTransactions != rawTransactions ||
-            _memoizedSplitExpenses != splitViewModel.splitExpenses ||
+        if (_memoizedTxVersion != viewModel.stateVersion ||
+            _memoizedSplitVersion != splitViewModel.stateVersion ||
             _memoizedTransformStartDate != viewModel.analyticsStartDate ||
             _memoizedTransformEndDate != viewModel.analyticsEndDate) {
-          _memoizedRawTransactions = rawTransactions;
-          _memoizedSplitExpenses = splitViewModel.splitExpenses;
+          _memoizedTxVersion = viewModel.stateVersion;
+          _memoizedSplitVersion = splitViewModel.stateVersion;
           _memoizedTransformStartDate = viewModel.analyticsStartDate;
           _memoizedTransformEndDate = viewModel.analyticsEndDate;
           _transformedTransactions = splitViewModel
@@ -357,16 +359,6 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           _memoizedSelectedTimePeriod = _selectedTimePeriod;
           _memoizedStartDate = viewModel.analyticsStartDate;
           _memoizedEndDate = viewModel.analyticsEndDate;
-
-          _totalIncome = 0;
-          _totalExpense = 0;
-          for (final t in transactions) {
-            if (t.type == 'income') {
-              _totalIncome += t.amount;
-            } else {
-              _totalExpense += t.amount;
-            }
-          }
 
           _allCategoryNames = _selectedType == 'income'
               ? List.from(categoryViewModel.incomeCategories)
@@ -499,11 +491,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               ),
               const SizedBox(height: 18),
 
-              _buildChartCard(
-                context,
-                semantics,
-                isMonthly: isMonthly,
-              ),
+              _buildChartCard(context, semantics, isMonthly: isMonthly),
               const SizedBox(height: 22),
 
               if (_currentTotal > 0) ...[
@@ -694,7 +682,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         : '${_selectedCategoryFilters.length} Categories';
 
     final hasData = isNetView
-        ? (_totalIncome > 0 || _totalExpense > 0)
+        ? (_filteredIncome > 0 || _filteredExpense > 0)
         : _currentTotal > 0;
 
     return RepaintBoundary(
@@ -787,12 +775,12 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               else if (_selectedChartType == 'pie')
                 AnalyticsPieChart(
                   total: isNetView
-                      ? (_totalIncome + _totalExpense)
+                      ? (_filteredIncome + _filteredExpense)
                       : _currentTotal,
                   categories: isNetView
                       ? [
-                          MapEntry('Income', _totalIncome),
-                          MapEntry('Expense', _totalExpense),
+                          MapEntry('Income', _filteredIncome),
+                          MapEntry('Expense', _filteredExpense),
                         ]
                       : _sortedCategories,
                   chartColors: _chartColors,

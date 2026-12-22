@@ -46,9 +46,8 @@ class _UpdatePasswordPageState extends State<UpdatePasswordPage> {
         ),
       );
     } else if (authViewModel.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(authViewModel.errorMessage!)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(authViewModel.errorMessage!)));
     }
   }
 

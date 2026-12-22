@@ -10,6 +10,15 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/transaction.dart';
 
+/// Domain result returned by [PdfExportService.viewPdf], keeping platform
+/// plugin types (`open_file`) encapsulated in the service layer.
+class PdfViewResult {
+  final bool success;
+  final String message;
+
+  const PdfViewResult({required this.success, required this.message});
+}
+
 /// Service responsible for generating, previewing, sharing, and saving PDF transaction statements.
 class PdfExportService {
   PdfExportService._();
@@ -17,6 +26,10 @@ class PdfExportService {
 
   static final DateFormat _dateFormat = DateFormat('dd MMM yyyy');
   static final DateFormat _timeFormat = DateFormat('hh:mm a');
+  static final DateFormat _generatedAtFormat = DateFormat(
+    'dd MMM yyyy, hh:mm a',
+  );
+  static final DateFormat _fileNameDateFormat = DateFormat('yyyyMMdd_HHmmss');
   static final NumberFormat _currencyFormat = NumberFormat.currency(
     symbol: 'Rs. ',
     decimalDigits: 2,
@@ -31,7 +44,6 @@ class PdfExportService {
     DateTime? startDate,
     DateTime? endDate,
     String? filterType,
-    List<String>? filterCategories,
     String? filterPaymentMethod,
   }) async {
     final pdf = pw.Document();
@@ -51,15 +63,12 @@ class PdfExportService {
     // Calculate Summary Metrics
     double totalIncome = 0;
     double totalExpense = 0;
-    final Map<String, double> categoryBreakdown = {};
 
     for (final tx in transactions) {
       if (tx.type == 'income') {
         totalIncome += tx.amount;
       } else {
         totalExpense += tx.amount;
-        categoryBreakdown[tx.category] =
-            (categoryBreakdown[tx.category] ?? 0) + tx.amount;
       }
     }
     final double netBalance = totalIncome - totalExpense;
@@ -114,7 +123,6 @@ class PdfExportService {
                   accentColor: incomeColor,
                   bgColor: const PdfColor.fromInt(0xFFF0FDF4),
                   fontBold: fontBold,
-                  fontRegular: fontRegular,
                 ),
               ),
               pw.SizedBox(width: 12),
@@ -125,7 +133,6 @@ class PdfExportService {
                   accentColor: expenseColor,
                   bgColor: const PdfColor.fromInt(0xFFFEF2F2),
                   fontBold: fontBold,
-                  fontRegular: fontRegular,
                 ),
               ),
               pw.SizedBox(width: 12),
@@ -137,7 +144,6 @@ class PdfExportService {
                   accentColor: netBalance >= 0 ? primaryColor : expenseColor,
                   bgColor: const PdfColor.fromInt(0xFFF8FAFC),
                   fontBold: fontBold,
-                  fontRegular: fontRegular,
                 ),
               ),
             ],
@@ -339,7 +345,7 @@ class PdfExportService {
                 ),
               pw.SizedBox(height: 2),
               pw.Text(
-                'Generated: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}',
+                'Generated: ${_generatedAtFormat.format(DateTime.now())}',
                 style: pw.TextStyle(fontSize: 7.5, color: textMuted),
               ),
             ],
@@ -382,7 +388,6 @@ class PdfExportService {
     required PdfColor accentColor,
     required PdfColor bgColor,
     required pw.Font fontBold,
-    required pw.Font fontRegular,
   }) {
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -434,15 +439,19 @@ class PdfExportService {
   }
 
   /// Opens the PDF directly in the device's default viewer app.
-  Future<OpenResult> viewPdf({
+  Future<PdfViewResult> viewPdf({
     required Uint8List bytes,
     String? fileName,
   }) async {
     final name =
         fileName ??
-        'statement_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.pdf';
+        'statement_${_fileNameDateFormat.format(DateTime.now())}.pdf';
     final file = await _writeTempPdf(bytes, name);
-    return OpenFile.open(file.path);
+    final result = await OpenFile.open(file.path);
+    return PdfViewResult(
+      success: result.type == ResultType.done,
+      message: result.message,
+    );
   }
 
   /// Directly shares the PDF via native share sheet (e.g. WhatsApp, Email, AirDrop) without saving to storage.
@@ -454,7 +463,7 @@ class PdfExportService {
   }) async {
     final name =
         fileName ??
-        'statement_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.pdf';
+        'statement_${_fileNameDateFormat.format(DateTime.now())}.pdf';
     final file = await _writeTempPdf(bytes, name);
     return SharePlus.instance.share(
       ShareParams(
@@ -472,7 +481,7 @@ class PdfExportService {
   }) async {
     final name =
         fileName ??
-        'statement_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.pdf';
+        'statement_${_fileNameDateFormat.format(DateTime.now())}.pdf';
     Directory? dir;
     if (Platform.isAndroid) {
       dir = Directory('/storage/emulated/0/Download');

@@ -7,6 +7,8 @@ import '../../../viewmodels/transaction_viewmodel.dart';
 
 /// Displays active transaction filters as dismissible chips below the AppBar.
 class ActiveFilterChipsBar extends StatelessWidget {
+  static final DateFormat _shortDateFormat = DateFormat('d MMM');
+
   final TransactionViewModel viewModel;
 
   const ActiveFilterChipsBar({super.key, required this.viewModel});
@@ -81,14 +83,13 @@ class ActiveFilterChipsBar extends StatelessWidget {
     }
 
     if (viewModel.filterStartDate != null || viewModel.filterEndDate != null) {
-      final df = DateFormat('d MMM');
       final start = viewModel.filterStartDate;
       final end = viewModel.filterEndDate;
       final label = (start != null && end != null)
-          ? '${df.format(start)} – ${df.format(end)}'
+          ? '${_shortDateFormat.format(start)} – ${_shortDateFormat.format(end)}'
           : (start != null
-                ? 'From ${df.format(start)}'
-                : 'Until ${df.format(end!)}');
+                ? 'From ${_shortDateFormat.format(start)}'
+                : 'Until ${_shortDateFormat.format(end!)}');
       chips.add(
         _RemovableChip(
           label: label,

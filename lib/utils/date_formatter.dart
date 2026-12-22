@@ -2,7 +2,6 @@ import 'package:intl/intl.dart';
 
 class DateFormatter {
   static final _dateFormat = DateFormat('d/M/yy');
-  static final _timeFormat = DateFormat.jm();
 
   static String formatDate(DateTime date) {
     final now = DateTime.now();
@@ -17,9 +16,5 @@ class DateFormatter {
     } else {
       return _dateFormat.format(date);
     }
-  }
-
-  static String formatDateTime(DateTime date) {
-    return '${formatDate(date)}, ${_timeFormat.format(date)}';
   }
 }

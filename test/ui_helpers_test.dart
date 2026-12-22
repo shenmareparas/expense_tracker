@@ -13,8 +13,14 @@ void main() {
       expect(CurrencyFormatter.format(250), '₹250.00');
       expect(CurrencyFormatter.format(2742.5), '₹2,742.50');
       expect(CurrencyFormatter.format(125000), '₹1,25,000.00');
-      expect(CurrencyFormatter.format(125000, trimZeroDecimals: true), '₹1,25,000');
-      expect(CurrencyFormatter.format(250.5, trimZeroDecimals: true), '₹250.50');
+      expect(
+        CurrencyFormatter.format(125000, trimZeroDecimals: true),
+        '₹1,25,000',
+      );
+      expect(
+        CurrencyFormatter.format(250.5, trimZeroDecimals: true),
+        '₹250.50',
+      );
       expect(CurrencyFormatter.format(500, showSign: true), '+₹500.00');
       expect(CurrencyFormatter.format(-500), '-₹500.00');
       expect(CurrencyFormatter.formatSigned(120, isIncome: false), '-₹120.00');
@@ -25,31 +31,49 @@ void main() {
       expect(CurrencyFormatter.formatCompact(0, includeSymbol: false), '0');
       expect(CurrencyFormatter.formatCompact(450, includeSymbol: false), '450');
       expect(CurrencyFormatter.formatCompact(1000, includeSymbol: false), '1k');
-      expect(CurrencyFormatter.formatCompact(1500, includeSymbol: false), '1.5k');
-      expect(CurrencyFormatter.formatCompact(125000, includeSymbol: false), '1.3L');
+      expect(
+        CurrencyFormatter.formatCompact(1500, includeSymbol: false),
+        '1.5k',
+      );
+      expect(
+        CurrencyFormatter.formatCompact(125000, includeSymbol: false),
+        '1.3L',
+      );
       expect(CurrencyFormatter.formatCompact(20000000), '₹2Cr');
     });
 
-    test('computes nice chart axis intervals without duplicate compact labels', () {
-      final interval = CurrencyFormatter.computeNiceInterval(1000, targetTicks: 4);
-      expect(interval, 250);
+    test(
+      'computes nice chart axis intervals without duplicate compact labels',
+      () {
+        final interval = CurrencyFormatter.computeNiceInterval(
+          1000,
+          targetTicks: 4,
+        );
+        expect(interval, 250);
 
-      final labels = <String>{};
-      for (double v = interval; v <= 1000; v += interval) {
-        labels.add(CurrencyFormatter.formatCompact(v, includeSymbol: false));
-      }
-      // Every tick label should be unique
-      expect(labels.length, 4);
+        final labels = <String>{};
+        for (double v = interval; v <= 1000; v += interval) {
+          labels.add(CurrencyFormatter.formatCompact(v, includeSymbol: false));
+        }
+        // Every tick label should be unique
+        expect(labels.length, 4);
 
-      final largeInterval = CurrencyFormatter.computeNiceInterval(2742, targetTicks: 4);
-      expect(largeInterval, 1000);
-    });
+        final largeInterval = CurrencyFormatter.computeNiceInterval(
+          2742,
+          targetTicks: 4,
+        );
+        expect(largeInterval, 1000);
+      },
+    );
   });
 
   group('CategoryIcons', () {
     test('maps common categories and falls back cleanly', () {
       final food = CategoryIcons.forCategory('Food & Dining');
-      final salary = CategoryIcons.forCategory('Monthly Salary', isIncome: true);
+      final salary = CategoryIcons.forCategory(
+        'Monthly Salary',
+        isIncome: true,
+      );
       final unknown = CategoryIcons.forCategory('Mystery Bucket');
 
       expect(food.icon, isNotNull);

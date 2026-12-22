@@ -8,7 +8,8 @@ import '../utils/exceptions.dart';
 
 /// ViewModel for authentication state management.
 class AuthViewModel extends ChangeNotifier {
-  final AuthService _authService = AuthService.instance;
+  final AuthService _authService;
+  final DatabaseService _databaseService;
   late final StreamSubscription<AuthLifecycleEvent> _authSubscription;
 
   bool _isLoading = false;
@@ -33,7 +34,9 @@ class AuthViewModel extends ChangeNotifier {
   /// Email of the currently signed-in user, or empty string if unavailable.
   String get currentUserEmail => _authService.currentUser?.email ?? '';
 
-  AuthViewModel() {
+  AuthViewModel({AuthService? authService, DatabaseService? databaseService})
+    : _authService = authService ?? AuthService.instance,
+      _databaseService = databaseService ?? DatabaseService.instance {
     _initAuthListener();
   }
 
@@ -103,7 +106,7 @@ class AuthViewModel extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    DatabaseService.instance.clearCache();
+    _databaseService.clearCache();
     await _authService.signOut();
   }
 

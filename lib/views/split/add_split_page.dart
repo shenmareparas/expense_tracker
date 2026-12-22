@@ -9,9 +9,11 @@ import '../../utils/avatar_colors.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../utils/math_evaluator.dart';
+import '../../utils/split_calculator.dart';
 import '../../viewmodels/category_viewmodel.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/category_chip_picker.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/math_operations_bar.dart';
@@ -248,7 +250,9 @@ class _AddSplitPageState extends State<AddSplitPage> {
     } else {
       final totalMembers =
           _includedPartnerIds.length + (_includeMeInSplit ? 1 : 0);
-      final equalShare = totalMembers > 0 ? (s.totalAmount / totalMembers) : 0.0;
+      final equalShare = totalMembers > 0
+          ? (s.totalAmount / totalMembers)
+          : 0.0;
       final allEqual = sisterSplits.every(
         (sp) => (sp.amount - equalShare).abs() < 0.05,
       );
@@ -312,11 +316,14 @@ class _AddSplitPageState extends State<AddSplitPage> {
       double.tryParse(_amountController.text) ??
       0.0;
 
+  List<String> get _includedMemberIds => [
+    if (_includeMeInSplit) 'current_user',
+    for (final p in _selectedPartners)
+      if (_includedPartnerIds.contains(p.id)) p.id,
+  ];
+
   int get _includedMembersCount {
-    int count = _includeMeInSplit ? 1 : 0;
-    count += _selectedPartners
-        .where((p) => _includedPartnerIds.contains(p.id))
-        .length;
+    final count = _includedMemberIds.length;
     return count > 0 ? count : 1;
   }
 
@@ -326,51 +333,38 @@ class _AddSplitPageState extends State<AddSplitPage> {
         _splitMode == SplitMode.partnerOwesFull) {
       return _totalAmount;
     }
-    return _totalAmount / _includedMembersCount;
+    return SplitCalculator.equalShare(
+      totalAmount: _totalAmount,
+      includedCount: _includedMembersCount,
+    );
   }
 
-  double get _totalExactAmountsAllocated {
-    double sum = 0;
-    if (_includeMeInSplit) sum += _exactAmounts['current_user'] ?? 0.0;
-    for (final p in _selectedPartners) {
-      if (_includedPartnerIds.contains(p.id)) {
-        sum += _exactAmounts[p.id] ?? 0.0;
-      }
-    }
-    return sum;
-  }
+  double get _totalExactAmountsAllocated => SplitCalculator.totalExactAllocated(
+    includedMemberIds: _includedMemberIds,
+    exactAmounts: _exactAmounts,
+  );
 
   double get _exactAmountsRemaining =>
       _totalAmount - _totalExactAmountsAllocated;
 
-  double get _totalPercentagesAllocated {
-    double sum = 0;
-    if (_includeMeInSplit) sum += _percentages['current_user'] ?? 0.0;
-    for (final p in _selectedPartners) {
-      if (_includedPartnerIds.contains(p.id)) {
-        sum += _percentages[p.id] ?? 0.0;
-      }
-    }
-    return sum;
-  }
+  double get _totalPercentagesAllocated =>
+      SplitCalculator.totalPercentageAllocated(
+        includedMemberIds: _includedMemberIds,
+        percentages: _percentages,
+      );
 
   double get _percentagesRemaining => 100.0 - _totalPercentagesAllocated;
 
-  int get _totalSharesAllocated {
-    int sum = 0;
-    if (_includeMeInSplit) sum += _shares['current_user'] ?? 1;
-    for (final p in _selectedPartners) {
-      if (_includedPartnerIds.contains(p.id)) {
-        sum += _shares[p.id] ?? 1;
-      }
-    }
-    return sum > 0 ? sum : 1;
-  }
+  int get _totalSharesAllocated => SplitCalculator.totalSharesAllocated(
+    includedMemberIds: _includedMemberIds,
+    shares: _shares,
+  );
 
-  double _getShareAmountForId(String id) {
-    if (_totalAmount <= 0) return 0.0;
-    return (_totalAmount * (_shares[id] ?? 1)) / _totalSharesAllocated;
-  }
+  double _getShareAmountForId(String id) => SplitCalculator.shareAmount(
+    totalAmount: _totalAmount,
+    memberShares: _shares[id] ?? 1,
+    totalShares: _totalSharesAllocated,
+  );
 
   double _getComputedShareForMember(String id) {
     switch (_splitMode) {
@@ -411,9 +405,8 @@ class _AddSplitPageState extends State<AddSplitPage> {
       final amt = _exactAmounts[id] ?? 0.0;
       _exactAmountControllers.putIfAbsent(
         id,
-        () => TextEditingController(
-          text: amt > 0 ? amt.toStringAsFixed(2) : '',
-        ),
+        () =>
+            TextEditingController(text: amt > 0 ? amt.toStringAsFixed(2) : ''),
       );
 
       if (pctEmpty) {
@@ -424,9 +417,8 @@ class _AddSplitPageState extends State<AddSplitPage> {
       final pct = _percentages[id] ?? 0.0;
       _percentageControllers.putIfAbsent(
         id,
-        () => TextEditingController(
-          text: pct > 0 ? pct.toStringAsFixed(1) : '',
-        ),
+        () =>
+            TextEditingController(text: pct > 0 ? pct.toStringAsFixed(1) : ''),
       );
 
       _shares.putIfAbsent(id, () => 1);
@@ -528,6 +520,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
             if (exists) {
               _selectedPartners.removeWhere((p) => p.id == partner.id);
               _includedPartnerIds.remove(partner.id);
+              _disposePartnerControllers(partner.id);
               if (_payerPartner?.id == partner.id) {
                 _payerPartner = _selectedPartners.isNotEmpty
                     ? _selectedPartners.first
@@ -548,112 +541,43 @@ class _AddSplitPageState extends State<AddSplitPage> {
     );
   }
 
-  void _showAddNewPersonDialog(
+  void _disposePartnerControllers(String partnerId) {
+    _exactAmountControllers.remove(partnerId)?.dispose();
+    _percentageControllers.remove(partnerId)?.dispose();
+    _exactAmounts.remove(partnerId);
+    _percentages.remove(partnerId);
+    _shares.remove(partnerId);
+  }
+
+  Future<void> _showAddNewPersonDialog(
     SplitViewModel splitVM, {
     VoidCallback? onAdded,
-  }) {
-    final nameController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    showDialog<void>(
+  }) async {
+    final name = await showAppTextInputDialog(
       context: context,
-      builder: (dialogCtx) {
-        final theme = Theme.of(dialogCtx);
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
-          icon: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.person_add_rounded,
-              color: theme.colorScheme.primary,
-              size: 28,
-            ),
-          ),
-          title: Text(
-            'Add Person',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Enter the name of the person you want to split expenses with.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: nameController,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    labelText: 'Person Name',
-                    hintText: 'e.g. Rohan Verma',
-                    prefixIcon: const Icon(Icons.person_outline_rounded),
-                    filled: true,
-                    fillColor: theme.colorScheme.onSurface.withValues(
-                      alpha: 0.05,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: AppRadii.mdBorder,
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Please enter a name';
-                    }
-                    return null;
-                  },
-                ),
-              ],
-            ),
-          ),
-          actionsAlignment: MainAxisAlignment.spaceEvenly,
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (formKey.currentState?.validate() ?? false) {
-                  AppHaptics.mediumImpact(context);
-                  final name = nameController.text.trim();
-                  final newProfile = await splitVM.addCustomProfile(name: name);
-                  if (mounted) {
-                    setState(() {
-                      if (!_selectedPartners.any(
-                        (p) => p.id == newProfile.id,
-                      )) {
-                        _selectedPartners.add(newProfile);
-                      }
-                      _includedPartnerIds.add(newProfile.id);
-                      if (!_iPaid && _payerPartner == null) {
-                        _payerPartner = newProfile;
-                      }
-                    });
-                    onAdded?.call();
-                  }
-                  if (dialogCtx.mounted) {
-                    Navigator.pop(dialogCtx);
-                  }
-                }
-              },
-              child: const Text('Add & Select'),
-            ),
-          ],
-        );
-      },
+      icon: Icons.person_add_rounded,
+      title: 'Add Person',
+      subtitle: 'Enter the name of the person you want to split expenses with.',
+      labelText: 'Person Name',
+      hintText: 'e.g. Rohan Verma',
+      prefixIcon: Icons.person_outline_rounded,
+      confirmLabel: 'Add & Select',
+      emptyErrorText: 'Please enter a name',
     );
+    if (name == null) return;
+    final newProfile = await splitVM.addCustomProfile(name: name);
+    if (mounted) {
+      setState(() {
+        if (!_selectedPartners.any((p) => p.id == newProfile.id)) {
+          _selectedPartners.add(newProfile);
+        }
+        _includedPartnerIds.add(newProfile.id);
+        if (!_iPaid && _payerPartner == null) {
+          _payerPartner = newProfile;
+        }
+      });
+      onAdded?.call();
+    }
   }
 
   void _showChoosePayerSheet() {
@@ -699,16 +623,11 @@ class _AddSplitPageState extends State<AddSplitPage> {
         splitMode: _splitMode,
         includeMeInSplit: _includeMeInSplit,
         includedPartnerIds: _includedPartnerIds,
-        includedMembersCount: _includedMembersCount,
-        perPersonShare: _perPersonShare,
         exactAmounts: _exactAmounts,
         percentages: _percentages,
         shares: _shares,
         exactAmountControllers: _exactAmountControllers,
         percentageControllers: _percentageControllers,
-        exactAmountsRemaining: _exactAmountsRemaining,
-        percentagesRemaining: _percentagesRemaining,
-        getShareAmountForId: _getShareAmountForId,
         onModeChanged: (mode) {
           setState(() {
             _splitMode = mode;
@@ -929,11 +848,13 @@ class _AddSplitPageState extends State<AddSplitPage> {
       if (mounted) {
         Navigator.pop(context, true);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save entry: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to save split expense. Please try again.'),
+          ),
+        );
       }
     }
   }
@@ -946,8 +867,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
     final confirm = await showAppConfirmDialog(
       context: context,
       title: 'Delete Split Expense',
-      message:
-          'Are you sure you want to delete this split expense? This will also remove the corresponding personal transaction.',
+      message: 'Are you sure you want to delete this split expense? This will also remove the corresponding personal transaction.',
       icon: Icons.delete_forever_rounded,
       confirmLabel: 'Delete',
       isDestructive: true,
@@ -960,12 +880,10 @@ class _AddSplitPageState extends State<AddSplitPage> {
               .getSisterSplits(widget.splitExpense!)
               .map((s) => s.id)
               .toList();
-      for (final splitId in oldIds) {
-        await splitVM.deleteSplitExpense(
-          splitId,
-          transactionVM: transactionVM,
-        );
-      }
+      await splitVM.deleteSplitExpenseGroup(
+        oldIds,
+        transactionVM: transactionVM,
+      );
       if (mounted) nav.pop(true);
     }
   }
@@ -1024,102 +942,109 @@ class _AddSplitPageState extends State<AddSplitPage> {
                     const SizedBox(height: 16),
 
                     // 2. Hero always-visible ₹ Amount Card
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
-                      decoration: BoxDecoration(
-                        color: accentColor.withValues(
-                          alpha: isDark ? 0.10 : 0.05,
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _amountFocusNode.requestFocus(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 18,
                         ),
-                        borderRadius: AppRadii.xlBorder,
-                        border: Border.all(
-                          color: _amountFocusNode.hasFocus
-                              ? accentColor.withValues(alpha: 0.45)
-                              : accentColor.withValues(alpha: 0.16),
-                          width: _amountFocusNode.hasFocus ? 1.6 : 1,
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(
+                            alpha: isDark ? 0.10 : 0.05,
+                          ),
+                          borderRadius: AppRadii.xlBorder,
+                          border: Border.all(
+                            color: _amountFocusNode.hasFocus
+                                ? accentColor.withValues(alpha: 0.45)
+                                : accentColor.withValues(alpha: 0.16),
+                            width: _amountFocusNode.hasFocus ? 1.6 : 1,
+                          ),
                         ),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '₹',
-                                style: TextStyle(
-                                  fontSize: 34,
-                                  fontWeight: FontWeight.w700,
-                                  color: accentColor.withValues(alpha: 0.85),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              IntrinsicWidth(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    minWidth: 90,
-                                    maxWidth: 260,
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '₹',
+                                  style: TextStyle(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w700,
+                                    color: accentColor.withValues(alpha: 0.85),
                                   ),
-                                  child: TextField(
-                                    controller: _amountController,
-                                    focusNode: _amountFocusNode,
-                                    textInputAction: TextInputAction.done,
-                                    textAlign: TextAlign.center,
-                                    onSubmitted: (_) => _evaluateAmount(),
-                                    onTapOutside: (_) {
-                                      _evaluateAmount();
-                                      FocusScope.of(context).unfocus();
-                                    },
-                                    onChanged: (_) => setState(() {}),
-                                    style: TextStyle(
-                                      fontSize: 42,
-                                      fontWeight: FontWeight.w800,
-                                      color: accentColor,
-                                      letterSpacing: -0.8,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
+                                ),
+                                const SizedBox(width: 6),
+                                IntrinsicWidth(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 90,
+                                      maxWidth: 260,
+                                    ),
+                                    child: TextField(
+                                      controller: _amountController,
+                                      focusNode: _amountFocusNode,
+                                      textInputAction: TextInputAction.done,
+                                      textAlign: TextAlign.center,
+                                      onSubmitted: (_) => _evaluateAmount(),
+                                      onTapOutside: (_) {
+                                        _evaluateAmount();
+                                        FocusScope.of(context).unfocus();
+                                      },
+                                      onChanged: (_) => setState(() {}),
+                                      style: TextStyle(
+                                        fontSize: 42,
+                                        fontWeight: FontWeight.w800,
+                                        color: accentColor,
+                                        letterSpacing: -0.8,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: '0',
+                                        hintStyle: TextStyle(
+                                          fontSize: 42,
+                                          fontWeight: FontWeight.w700,
+                                          color: accentColor.withValues(
+                                            alpha: 0.28,
+                                          ),
+                                        ),
+                                        border: InputBorder.none,
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.allow(
+                                          RegExp(r'[0-9+\-*/÷×−().\s]'),
+                                        ),
                                       ],
                                     ),
-                                    decoration: InputDecoration(
-                                      hintText: '0',
-                                      hintStyle: TextStyle(
-                                        fontSize: 42,
-                                        fontWeight: FontWeight.w700,
-                                        color: accentColor.withValues(
-                                          alpha: 0.28,
-                                        ),
-                                      ),
-                                      border: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(
-                                        RegExp(r'[0-9+\-*/÷×−().\s]'),
-                                      ),
-                                    ],
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            child: _amountFocusNode.hasFocus
-                                ? MathOperationsBar(
-                                    controller: _amountController,
-                                    focusNode: _amountFocusNode,
-                                    onOperationApplied: () {
-                                      if (mounted) setState(() {});
-                                    },
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      child: _amountFocusNode.hasFocus
+                          ? MathOperationsBar(
+                              controller: _amountController,
+                              focusNode: _amountFocusNode,
+                              onOperationApplied: () {
+                                if (mounted) setState(() {});
+                              },
+                            )
+                          : const SizedBox.shrink(),
                     ),
                     const SizedBox(height: 16),
 
@@ -1238,7 +1163,9 @@ class _AddSplitPageState extends State<AddSplitPage> {
                     width: double.infinity,
                     height: 54,
                     child: FilledButton.icon(
-                      onPressed: (_isFormValid && !isSaving) ? _saveEntry : null,
+                      onPressed: (_isFormValid && !isSaving)
+                          ? _saveEntry
+                          : null,
                       style: FilledButton.styleFrom(
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -1354,6 +1281,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
                                 setState(() {
                                   _selectedPartners.remove(partner);
                                   _includedPartnerIds.remove(partner.id);
+                                  _disposePartnerControllers(partner.id);
                                   if (_payerPartner == partner) {
                                     _payerPartner = _selectedPartners.isNotEmpty
                                         ? _selectedPartners.first

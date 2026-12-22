@@ -4,6 +4,10 @@ import '../utils/haptics.dart';
 import '../utils/math_evaluator.dart';
 
 class MathOperationsBar extends StatelessWidget {
+  static final RegExp _trailingOpRegex = RegExp(r'[\+\-\*\/÷×−]\s*$');
+  static final RegExp _existingOpRegex = RegExp(r'\d+\s*[\+\-\*\/÷×−]\s*\d+');
+  static final RegExp _anyOpRegex = RegExp(r'[+\-*/÷×−]');
+
   final TextEditingController controller;
   final FocusNode focusNode;
   final VoidCallback? onOperationApplied;
@@ -46,10 +50,9 @@ class MathOperationsBar extends StatelessWidget {
         : op;
 
     // Check if text ends with an operator: e.g. "50 +" or "50 -" or "50 *" or "50 /"
-    final trailingOpRegex = RegExp(r'[\+\-\*\/÷×−]\s*$');
-    if (trailingOpRegex.hasMatch(text)) {
+    if (_trailingOpRegex.hasMatch(text)) {
       // Replace trailing operator with the new one
-      final cleanText = text.replaceAll(trailingOpRegex, '').trim();
+      final cleanText = text.replaceAll(_trailingOpRegex, '').trim();
       final newText = '$cleanText $displayOp ';
       controller.text = newText;
       controller.selection = TextSelection.fromPosition(
@@ -62,8 +65,7 @@ class MathOperationsBar extends StatelessWidget {
 
     // If there's an existing complete expression (e.g. "50 + 20"):
     // Evaluate it first, then append the new operator (like standard calculator)
-    final hasExistingOp = RegExp(r'\d+\s*[\+\-\*\/÷×−]\s*\d+').hasMatch(text);
-    if (hasExistingOp) {
+    if (_existingOpRegex.hasMatch(text)) {
       final result = MathEvaluator.evaluate(text);
       if (result != null && result > 0) {
         final formatted = MathEvaluator.format(result);
@@ -104,7 +106,7 @@ class MathOperationsBar extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final text = controller.text.trim();
-    final hasOperator = RegExp(r'[+\-*/÷×−]').hasMatch(text);
+    final hasOperator = _anyOpRegex.hasMatch(text);
     final evaluatedValue = hasOperator ? MathEvaluator.evaluate(text) : null;
 
     final operators = [
@@ -123,62 +125,70 @@ class MathOperationsBar extends StatelessWidget {
         children: [
           const SizedBox(height: 12),
           Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Expanded(
+              Flexible(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   child: Row(
-                    children: operators.map((item) {
-                      final label = item['label']!;
-                      final op = item['op']!;
-                      final isClear = op == 'C';
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int i = 0; i < operators.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8.0),
+                        Builder(
+                          builder: (context) {
+                            final item = operators[i];
+                            final label = item['label']!;
+                            final op = item['op']!;
+                            final isClear = op == 'C';
 
-                      final btnColor = isClear
-                          ? (isDark
-                                ? Colors.red.withValues(alpha: 0.2)
-                                : Colors.red.withValues(alpha: 0.1))
-                          : (isDark
-                                ? theme.colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.7)
-                                : theme.colorScheme.primaryContainer.withValues(
-                                    alpha: 0.45,
-                                  ));
-                      final textColor = isClear
-                          ? (isDark ? Colors.redAccent : Colors.red)
-                          : theme.colorScheme.primary;
+                            final btnColor = isClear
+                                ? (isDark
+                                      ? Colors.red.withValues(alpha: 0.2)
+                                      : Colors.red.withValues(alpha: 0.1))
+                                : (isDark
+                                      ? theme
+                                            .colorScheme
+                                            .surfaceContainerHighest
+                                            .withValues(alpha: 0.7)
+                                      : theme.colorScheme.primaryContainer
+                                            .withValues(alpha: 0.45));
+                            final textColor = isClear
+                                ? (isDark ? Colors.redAccent : Colors.red)
+                                : theme.colorScheme.primary;
 
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8.0),
-                        child: Material(
-                          color: btnColor,
-                          borderRadius: BorderRadius.circular(12),
-                          child: InkWell(
-                            onTap: () => _onOperatorTap(context, op),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              constraints: const BoxConstraints(
-                                minWidth: 46,
-                                minHeight: 42,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: textColor,
+                            return Material(
+                              color: btnColor,
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                onTap: () => _onOperatorTap(context, op),
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 46,
+                                    minHeight: 42,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: textColor,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
-                      );
-                    }).toList(),
+                      ],
+                    ],
                   ),
                 ),
               ),

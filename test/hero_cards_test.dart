@@ -25,10 +25,7 @@ Widget _wrap(Widget child, {Brightness brightness = Brightness.light}) {
         extensions: [isDark ? AppSemanticColors.dark : AppSemanticColors.light],
       ),
       home: Scaffold(
-        body: Padding(
-          padding: const EdgeInsets.all(16),
-          child: child,
-        ),
+        body: Padding(padding: const EdgeInsets.all(16), child: child),
       ),
     ),
   );

@@ -7,9 +7,9 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 ## Features
 
 - **Authentication**: Sign in, sign up, password reset, and OTP recovery via Supabase Auth.
-- **Transactions & Filtering**: Log income and expenses with categories, payment methods (UPI or Cash), notes, and custom dates. Search by amount or description, and filter by type, categories, payment method, or date range.
-- **Inline Math Input**: Enter arithmetic expressions (`+`, `-`, `*`, `/`) directly in amount fields with a built-in operations bar and live preview.
-- **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add custom offline friends, hide/unhide friends, and settle up balances.
+- **Transactions & Filtering**: Log income and expenses with categories, payment methods (UPI or Cash), notes, and custom dates. Search by amount or description, and filter by type (including Split), categories, payment method, or date range. Supports swipe gestures to delete or duplicate transactions for today with confirmation dialogs and undo.
+- **Inline Math Input**: Enter arithmetic expressions (`+`, `-`, `*`, `/`) directly in amount fields with a centered operations bar below the input and live calculation preview.
+- **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add cloud-synced custom friends (with automatic one-time migration of legacy local friends), hide/unhide friends, swipe to settle/un-settle splits, and settle up balances.
 - **Analytics & Charts**: Interactive category breakdowns and cash flow charts with customizable date ranges, synchronized with your personal and split expenses.
 - **Custom Categories**: Create, edit, delete, and reorder income and expense categories.
 - **PDF Statement Export**: Export filtered transaction statements as PDFs to view, share, or save locally.
@@ -51,10 +51,11 @@ lib/
 ├── app/         # App configuration, theme setup, and Provider bindings
 ├── models/      # Domain data models
 ├── services/    # Supabase auth, database, and PDF export services
+├── theme/       # Design tokens, spacing, radii, and semantic colors
 ├── viewmodels/  # State management and business logic
 ├── views/       # UI screens and page-specific widgets
-├── widgets/     # Reusable UI components
-└── utils/       # Formatting, math evaluation, haptics, and exceptions
+├── widgets/     # Reusable UI components (dialogs, swipe cards, pickers, toasts)
+└── utils/       # Formatting, math & split calculation, haptics, and exceptions
 ```
 
 ---

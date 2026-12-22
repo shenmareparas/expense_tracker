@@ -210,7 +210,8 @@ class _InlinePill extends StatelessWidget {
   if (totalAmount <= 0 || selectedPartners.isEmpty) return null;
 
   if (mode == SplitMode.youOweFull) {
-    final name = payerPartner?.displayName ?? selectedPartners.first.displayName;
+    final name =
+        payerPartner?.displayName ?? selectedPartners.first.displayName;
     return (
       label: 'You owe $name ${CurrencyFormatter.format(totalAmount)}',
       positive: false,
@@ -233,7 +234,8 @@ class _InlinePill extends StatelessWidget {
       positive: true,
     );
   }
-  final payerName = payerPartner?.displayName ?? selectedPartners.first.displayName;
+  final payerName =
+      payerPartner?.displayName ?? selectedPartners.first.displayName;
   if (myShare <= 0.01) return null;
   return (
     label: 'You owe $payerName ${CurrencyFormatter.format(myShare)}',

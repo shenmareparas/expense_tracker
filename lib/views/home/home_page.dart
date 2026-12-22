@@ -36,6 +36,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final transactionVM = Provider.of<TransactionViewModel>(
         context,
         listen: false,
@@ -53,6 +54,8 @@ class _HomePageState extends State<HomePage> {
       if (splitVM.splitExpenses.isEmpty) {
         splitVM.loadSplitExpenses();
       }
+      splitVM.loadProfiles();
+      splitVM.loadHiddenFriends();
     });
   }
 
@@ -100,32 +103,18 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openAddTransaction() async {
     AppHaptics.lightImpact(context);
-    final result = await Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const AddTransactionPage()),
     );
-    if (result == true && mounted) {
-      Provider.of<TransactionViewModel>(
-        context,
-        listen: false,
-      ).loadTransactions();
-      Provider.of<SplitViewModel>(context, listen: false).loadSplitExpenses();
-    }
   }
 
   Future<void> _openAddSplit() async {
     AppHaptics.lightImpact(context);
-    final result = await Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const AddSplitPage()),
     );
-    if (result == true && mounted) {
-      Provider.of<SplitViewModel>(context, listen: false).loadSplitExpenses();
-      Provider.of<TransactionViewModel>(
-        context,
-        listen: false,
-      ).loadTransactions();
-    }
   }
 
   String get _appBarTitle => switch (_selectedIndex) {
@@ -237,11 +226,13 @@ class _HomePageState extends State<HomePage> {
         children: [
           TransactionListView(
             scrollController: _transactionScrollController,
-            onOpenSplitTab: () => _onItemTapped(1),
             onAddTransaction: _openAddTransaction,
           ),
           SplitPage(scrollController: _splitScrollController),
-          AnalyticsPage(scrollController: _analyticsScrollController),
+          AnalyticsPage(
+            scrollController: _analyticsScrollController,
+            isActive: _selectedIndex == 2,
+          ),
           SettingsPage(scrollController: _settingsScrollController),
         ],
       ),

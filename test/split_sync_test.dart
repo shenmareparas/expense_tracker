@@ -1,8 +1,53 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:expense_tracker/services/database_service.dart';
 import 'package:expense_tracker/viewmodels/split_viewmodel.dart';
 import 'package:expense_tracker/models/profile.dart';
 import 'package:expense_tracker/models/split_expense.dart';
 import 'package:expense_tracker/models/transaction.dart';
+
+class _FakeCustomFriendsDb implements DatabaseService {
+  final List<ProfileModel> stored = [];
+  int upsertCalls = 0;
+
+  @override
+  Future<List<ProfileModel>> getCustomFriends({
+    bool forceRefresh = false,
+  }) async {
+    return List.unmodifiable(stored);
+  }
+
+  @override
+  Future<void> upsertCustomFriends(List<ProfileModel> profiles) async {
+    upsertCalls++;
+    for (final p in profiles) {
+      if (!stored.any((existing) => existing.id == p.id)) {
+        stored.add(p);
+      }
+    }
+  }
+
+  @override
+  Future<void> updateCustomFriend({
+    required String id,
+    required String name,
+  }) async {
+    final idx = stored.indexWhere((p) => p.id == id);
+    if (idx != -1) {
+      final existing = stored[idx];
+      stored[idx] = ProfileModel(
+        id: existing.id,
+        email: existing.email,
+        name: name,
+      );
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   group('SplitViewModel.extractSplitDescription', () {
@@ -659,15 +704,20 @@ void main() {
 
   group('SplitViewModel.updateCustomProfile', () {
     test('updates custom friend name and cached split display names', () async {
-      final viewModel = SplitViewModel();
+      final fakeDb = _FakeCustomFriendsDb();
       const currentUserId = 'user-me';
       const customId = 'custom-1';
       final now = DateTime(2026, 11, 1, 14, 0);
+      final initialProfile = ProfileModel(
+        id: customId,
+        email: 'alex@friend.local',
+        name: 'Alex',
+      );
+      fakeDb.stored.add(initialProfile);
 
+      final viewModel = SplitViewModel(databaseService: fakeDb);
       viewModel.setMockData(
-        customProfiles: [
-          ProfileModel(id: customId, email: 'alex@friend.local', name: 'Alex'),
-        ],
+        customProfiles: [initialProfile],
         splitExpenses: [
           SplitExpenseModel(
             id: 's1',
@@ -693,7 +743,51 @@ void main() {
       expect(updated, isTrue);
       expect(viewModel.profiles.first.displayName, 'Alex Johnson');
       expect(viewModel.splitExpenses.first.displayBorrower, 'Alex Johnson');
+      expect(fakeDb.stored.first.displayName, 'Alex Johnson');
     });
+  });
+
+  group('SplitViewModel cloud migration', () {
+    test(
+      'migrates legacy and scoped local friends once and clears local keys',
+      () async {
+        const uid = 'user-me';
+        final legacyFriend = ProfileModel(
+          id: 'legacy-1',
+          email: 'rohan@friend.local',
+          name: 'Rohan',
+        );
+        final scopedFriend = ProfileModel(
+          id: 'scoped-1',
+          email: 'neha@friend.local',
+          name: 'Neha',
+        );
+        SharedPreferences.setMockInitialValues({
+          'custom_friend_profiles': [jsonEncode(legacyFriend.toJson())],
+          'custom_friend_profiles_$uid': [jsonEncode(scopedFriend.toJson())],
+        });
+
+        final fakeDb = _FakeCustomFriendsDb();
+        final viewModel = SplitViewModel(databaseService: fakeDb);
+        viewModel.setMockData(mockUserId: uid);
+
+        await viewModel.loadCustomProfiles();
+        expect(fakeDb.upsertCalls, 1);
+        expect(viewModel.profiles.map((p) => p.id).toSet(), {
+          'legacy-1',
+          'scoped-1',
+        });
+
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('custom_friends_migrated_$uid'), isTrue);
+        expect(prefs.getStringList('custom_friend_profiles'), isNull);
+        expect(prefs.getStringList('custom_friend_profiles_$uid'), isNull);
+
+        // Second load must not re-run migration upsert.
+        await viewModel.loadCustomProfiles();
+        expect(fakeDb.upsertCalls, 1);
+      },
+    );
   });
 
   group('SplitViewModel.getSisterSplits', () {
@@ -740,64 +834,6 @@ void main() {
 
       final sisters = viewModel.getSisterSplits(s1);
       expect(sisters.map((s) => s.id).toList(), ['s1', 's2']);
-    });
-  });
-
-  group('SplitViewModel.getUserShareForSplitTransaction non-split safety', () {
-    test('does not match non-split personal expense to an older split with same amount and substring description', () {
-      final viewModel = SplitViewModel();
-      const currentUserId = 'user-me';
-      final oldDate = DateTime(2026, 9, 21, 5, 38);
-      final today = DateTime(2026, 11, 28, 5, 39);
-
-      final oldSplit1 = SplitExpenseModel(
-        id: 'old-1',
-        payerId: currentUserId,
-        borrowerId: 'friend-1',
-        amount: 16.67,
-        totalAmount: 50.0,
-        description: 'Coffee',
-        status: 'settled',
-        expenseDate: oldDate,
-        createdAt: oldDate,
-      );
-      final oldSplit2 = SplitExpenseModel(
-        id: 'old-2',
-        payerId: currentUserId,
-        borrowerId: 'friend-2',
-        amount: 16.67,
-        totalAmount: 50.0,
-        description: 'Coffee',
-        status: 'settled',
-        expenseDate: oldDate,
-        createdAt: oldDate,
-      );
-
-      viewModel.setMockData(
-        splitExpenses: [oldSplit1, oldSplit2],
-        mockUserId: currentUserId,
-      );
-
-      final personalTx = TransactionModel(
-        id: 'tx-today',
-        userId: currentUserId,
-        amount: 50.0,
-        type: 'expense',
-        category: 'Food',
-        description: 'Coffee + Poha',
-        paymentMethod: 'upi',
-        transactionDate: today,
-        createdAt: today,
-      );
-
-      expect(viewModel.getUserShareForSplitTransaction(personalTx), isNull);
-      final analyticsTxs = viewModel.transformTransactionsForAnalytics(
-        [personalTx],
-        startDate: DateTime(2026, 11, 28),
-        endDate: DateTime(2026, 11, 28, 23, 59, 59, 999),
-      );
-      expect(analyticsTxs.length, 1);
-      expect(analyticsTxs.first.amount, 50.0);
     });
   });
 

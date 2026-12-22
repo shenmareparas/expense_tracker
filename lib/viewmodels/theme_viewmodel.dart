@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/haptics.dart';
+
 /// ViewModel for theme mode persistence and notification.
 ///
 /// Caches the [SharedPreferences] instance so subsequent writes
@@ -29,6 +31,7 @@ class ThemeViewModel extends ChangeNotifier {
     final themeString = _prefs!.getString('theme_mode') ?? 'system';
     _useDynamicColor = _prefs!.getBool('use_dynamic_color') ?? false;
     _hapticEnabled = _prefs!.getBool('haptic_enabled') ?? true;
+    AppHaptics.enabled = _hapticEnabled;
     _defaultAnalyticsTab =
         _prefs!.getString('default_analytics_tab') ?? 'expense';
     _analyticsTabOrder =
@@ -60,6 +63,7 @@ class ThemeViewModel extends ChangeNotifier {
 
   Future<void> setHapticEnabled(bool enabled) async {
     _hapticEnabled = enabled;
+    AppHaptics.enabled = enabled;
     notifyListeners();
 
     _prefs ??= await SharedPreferences.getInstance();

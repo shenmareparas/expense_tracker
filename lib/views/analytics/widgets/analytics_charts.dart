@@ -188,6 +188,11 @@ class AnalyticsBarChart extends StatefulWidget {
 }
 
 class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
+  static final DateFormat _tooltipMonthFormat = DateFormat('MMMM yyyy');
+  static final DateFormat _tooltipDayFormat = DateFormat('MMM d, yyyy');
+  static final DateFormat _axisMonthFormat = DateFormat('MMM');
+  static final DateFormat _axisDayFormat = DateFormat('d/M');
+
   int _touchedBarIndex = -1;
 
   @override
@@ -240,8 +245,8 @@ class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
                 getTooltipItem: (group, groupIndex, rod, rodIndex) {
                   final entry = widget.dailyData[groupIndex];
                   final dateStr = widget.isMonthlyFormatted
-                      ? DateFormat('MMMM yyyy').format(entry.key)
-                      : DateFormat('MMM d, yyyy').format(entry.key);
+                      ? _tooltipMonthFormat.format(entry.key)
+                      : _tooltipDayFormat.format(entry.key);
                   return BarTooltipItem(
                     '$dateStr\n',
                     TextStyle(
@@ -310,8 +315,8 @@ class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
 
                     final entry = widget.dailyData[idx];
                     final text = widget.isMonthlyFormatted
-                        ? DateFormat('MMM').format(entry.key)
-                        : DateFormat('d/M').format(entry.key);
+                        ? _axisMonthFormat.format(entry.key)
+                        : _axisDayFormat.format(entry.key);
 
                     return SideTitleWidget(
                       meta: meta,
@@ -397,7 +402,9 @@ class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
                     backDrawRodData: BackgroundBarChartRodData(
                       show: true,
                       fromY: yAxisMin,
-                      toY: yAxisMax == yAxisMin ? yAxisMax + interval : yAxisMax,
+                      toY: yAxisMax == yAxisMin
+                          ? yAxisMax + interval
+                          : yAxisMax,
                       color: theme.colorScheme.outline.withValues(alpha: 0.03),
                     ),
                   ),

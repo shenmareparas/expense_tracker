@@ -142,10 +142,7 @@ class HeroMetricTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: AppRadii.mdBorder,
-        border: Border.all(
-          color: borderColor,
-          width: isSelected ? 1.4 : 1,
-        ),
+        border: Border.all(color: borderColor, width: isSelected ? 1.4 : 1),
       ),
       child: Row(
         children: [

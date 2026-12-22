@@ -5,6 +5,7 @@ import '../../../theme/app_tokens.dart';
 import '../../../utils/avatar_colors.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
+import '../../../utils/split_calculator.dart';
 import '../../../widgets/summary_hero_card.dart';
 import 'split_summary_card.dart' show SplitMode;
 
@@ -20,16 +21,11 @@ class SplitOptionsSheet extends StatefulWidget {
   final SplitMode splitMode;
   final bool includeMeInSplit;
   final Set<String> includedPartnerIds;
-  final int includedMembersCount;
-  final double perPersonShare;
   final Map<String, double> exactAmounts;
   final Map<String, double> percentages;
   final Map<String, int> shares;
   final Map<String, TextEditingController> exactAmountControllers;
   final Map<String, TextEditingController> percentageControllers;
-  final double exactAmountsRemaining;
-  final double percentagesRemaining;
-  final double Function(String id) getShareAmountForId;
   final void Function(SplitMode mode) onModeChanged;
   final void Function(bool includeMe) onToggleMe;
   final void Function(String partnerId, bool included) onTogglePartner;
@@ -45,16 +41,11 @@ class SplitOptionsSheet extends StatefulWidget {
     required this.splitMode,
     required this.includeMeInSplit,
     required this.includedPartnerIds,
-    required this.includedMembersCount,
-    required this.perPersonShare,
     required this.exactAmounts,
     required this.percentages,
     required this.shares,
     required this.exactAmountControllers,
     required this.percentageControllers,
-    required this.exactAmountsRemaining,
-    required this.percentagesRemaining,
-    required this.getShareAmountForId,
     required this.onModeChanged,
     required this.onToggleMe,
     required this.onTogglePartner,
@@ -93,11 +84,7 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
   }
 
   List<_MemberEntry> get _members => [
-    _MemberEntry(
-      id: 'current_user',
-      name: widget.currentUserName,
-      isMe: true,
-    ),
+    _MemberEntry(id: 'current_user', name: widget.currentUserName, isMe: true),
     ...widget.selectedPartners.map(
       (p) => _MemberEntry(id: p.id, name: p.displayName, isMe: false),
     ),
@@ -115,23 +102,25 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
   }
 
   double get _livePerPersonShare {
-    if (widget.totalAmount <= 0) return 0.0;
     if (_mode == SplitMode.youOweFull || _mode == SplitMode.partnerOwesFull) {
-      return widget.totalAmount;
+      return widget.totalAmount > 0 ? widget.totalAmount : 0.0;
     }
-    return widget.totalAmount / _includedCount;
+    return SplitCalculator.equalShare(
+      totalAmount: widget.totalAmount,
+      includedCount: _includedCount,
+    );
   }
 
-  int get _totalShares {
-    int sum = 0;
-    if (_includeMe) sum += widget.shares['current_user'] ?? 1;
-    for (final p in widget.selectedPartners) {
-      if (_includedIds.contains(p.id)) {
-        sum += widget.shares[p.id] ?? 1;
-      }
-    }
-    return sum > 0 ? sum : 1;
-  }
+  List<String> get _includedMemberIds => [
+    if (_includeMe) 'current_user',
+    for (final p in widget.selectedPartners)
+      if (_includedIds.contains(p.id)) p.id,
+  ];
+
+  int get _totalShares => SplitCalculator.totalSharesAllocated(
+    includedMemberIds: _includedMemberIds,
+    shares: widget.shares,
+  );
 
   double _liveShareForId(String id) {
     final total = widget.totalAmount;
@@ -142,9 +131,16 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
     return switch (_mode) {
       SplitMode.equally => included ? _livePerPersonShare : 0.0,
       SplitMode.exactAmounts => widget.exactAmounts[id] ?? 0.0,
-      SplitMode.percentages => (total * (widget.percentages[id] ?? 0.0)) / 100.0,
+      SplitMode.percentages =>
+        (total * (widget.percentages[id] ?? 0.0)) / 100.0,
       SplitMode.shares =>
-        included ? (total * (widget.shares[id] ?? 1)) / _totalShares : 0.0,
+        included
+            ? SplitCalculator.shareAmount(
+                totalAmount: total,
+                memberShares: widget.shares[id] ?? 1,
+                totalShares: _totalShares,
+              )
+            : 0.0,
       SplitMode.youOweFull => isMe ? total : 0.0,
       SplitMode.partnerOwesFull =>
         isMe
@@ -155,25 +151,19 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
     };
   }
 
-  double _calcExactRemaining() {
-    double sum = 0;
-    for (final m in _members) {
-      if (_isIncluded(m)) {
-        sum += widget.exactAmounts[m.id] ?? 0.0;
-      }
-    }
-    return widget.totalAmount - sum;
-  }
+  double _calcExactRemaining() =>
+      widget.totalAmount -
+      SplitCalculator.totalExactAllocated(
+        includedMemberIds: _includedMemberIds,
+        exactAmounts: widget.exactAmounts,
+      );
 
-  double _calcPctRemaining() {
-    double sum = 0;
-    for (final m in _members) {
-      if (_isIncluded(m)) {
-        sum += widget.percentages[m.id] ?? 0.0;
-      }
-    }
-    return 100.0 - sum;
-  }
+  double _calcPctRemaining() =>
+      100.0 -
+      SplitCalculator.totalPercentageAllocated(
+        includedMemberIds: _includedMemberIds,
+        percentages: widget.percentages,
+      );
 
   void _selectMode(SplitMode mode) {
     if (_mode == mode) return;
@@ -244,12 +234,11 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
   void _fillExactEvenly() {
     if (widget.totalAmount <= 0) return;
     AppHaptics.selectionClick(context);
-    final included = _members.where(_isIncluded).toList();
-    if (included.isEmpty) return;
-
-    final totalCents = (widget.totalAmount * 100).round();
-    final baseCents = totalCents ~/ included.length;
-    int remainder = totalCents - (baseCents * included.length);
+    final distribution = SplitCalculator.distributeExactEvenly(
+      totalAmount: widget.totalAmount,
+      includedIds: _includedMemberIds,
+    );
+    if (distribution.isEmpty) return;
 
     setState(() {
       for (final m in _members) {
@@ -257,14 +246,12 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
           m.id,
           () => TextEditingController(),
         );
-        if (!_isIncluded(m)) {
+        final amount = distribution[m.id];
+        if (amount == null) {
           widget.onExactAmountChanged(m.id, 0.0);
           ctrl.text = '';
           continue;
         }
-        final cents = baseCents + (remainder > 0 ? 1 : 0);
-        if (remainder > 0) remainder--;
-        final amount = cents / 100.0;
         widget.onExactAmountChanged(m.id, amount);
         ctrl.text = amount.toStringAsFixed(2);
       }
@@ -273,12 +260,10 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
 
   void _fillPercentagesEvenly() {
     AppHaptics.selectionClick(context);
-    final included = _members.where(_isIncluded).toList();
-    if (included.isEmpty) return;
-
-    final totalTenths = 1000;
-    final baseTenths = totalTenths ~/ included.length;
-    int remainder = totalTenths - (baseTenths * included.length);
+    final distribution = SplitCalculator.distributePercentagesEvenly(
+      includedIds: _includedMemberIds,
+    );
+    if (distribution.isEmpty) return;
 
     setState(() {
       for (final m in _members) {
@@ -286,14 +271,12 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
           m.id,
           () => TextEditingController(),
         );
-        if (!_isIncluded(m)) {
+        final pct = distribution[m.id];
+        if (pct == null) {
           widget.onPercentageChanged(m.id, 0.0);
           ctrl.text = '';
           continue;
         }
-        final tenths = baseTenths + (remainder > 0 ? 1 : 0);
-        if (remainder > 0) remainder--;
-        final pct = tenths / 10.0;
         widget.onPercentageChanged(m.id, pct);
         ctrl.text = pct.toStringAsFixed(1);
       }
@@ -335,7 +318,9 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
               ? '${pctRemaining.toStringAsFixed(1)}% left to allocate'
               : '${(-pctRemaining).toStringAsFixed(1)}% over 100%');
 
-    final sheetBg = isDark ? const Color(0xFF0A0A0A) : theme.colorScheme.surface;
+    final sheetBg = isDark
+        ? const Color(0xFF0A0A0A)
+        : theme.colorScheme.surface;
 
     return Container(
       constraints: BoxConstraints(
@@ -563,7 +548,9 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                   decoration: BoxDecoration(
                     color: sheetBg,
-                    border: Border(top: BorderSide(color: semantics.cardBorder)),
+                    border: Border(
+                      top: BorderSide(color: semantics.cardBorder),
+                    ),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -680,9 +667,10 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
                 if (unallocated > 0.05) ...[
                   if (segments.isNotEmpty) const SizedBox(width: 2),
                   Expanded(
-                    flex: ((unallocated / trackTotal) * 1000)
-                        .round()
-                        .clamp(1, 1000),
+                    flex: ((unallocated / trackTotal) * 1000).round().clamp(
+                      1,
+                      1000,
+                    ),
                     child: const SizedBox.expand(),
                   ),
                 ],
@@ -1050,7 +1038,9 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
         borderRadius: AppRadii.mdBorder,
         border: Border.all(
           color: isActive
-              ? theme.colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.22)
+              ? theme.colorScheme.primary.withValues(
+                  alpha: isDark ? 0.30 : 0.22,
+                )
               : semantics.cardBorder,
         ),
       ),
@@ -1262,10 +1252,7 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
       isActive: _isIncluded(m) && val > 0,
       child: Row(
         children: [
-          _memberIdentity(
-            m,
-            subtitle: CurrencyFormatter.format(computed),
-          ),
+          _memberIdentity(m, subtitle: CurrencyFormatter.format(computed)),
           const SizedBox(width: 10),
           SizedBox(
             width: 92,
@@ -1308,7 +1295,8 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
     final isDark = theme.brightness == Brightness.dark;
     final count = widget.shares[m.id] ?? 1;
     final amt = _liveShareForId(m.id);
-    final ratioLabel = '$count/$_totalShares · ${CurrencyFormatter.format(amt)}';
+    final ratioLabel =
+        '$count/$_totalShares · ${CurrencyFormatter.format(amt)}';
 
     return _memberCardShell(
       isActive: _isIncluded(m) && count > 0,

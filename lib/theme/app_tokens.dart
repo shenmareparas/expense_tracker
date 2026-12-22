@@ -28,6 +28,19 @@ abstract final class AppSpacing {
   static const double fabClearance = 96;
 }
 
+/// Shared dialog sizing and padding tokens so every modal dialog renders at a
+/// consistent width, corner radius, and action spacing across the app.
+abstract final class AppDialogTokens {
+  static const double maxWidth = 360;
+  static const EdgeInsets insetPadding = EdgeInsets.symmetric(
+    horizontal: 24,
+    vertical: 24,
+  );
+  static const EdgeInsets contentPadding = EdgeInsets.fromLTRB(24, 12, 24, 20);
+  static const EdgeInsets actionsPadding = EdgeInsets.fromLTRB(20, 4, 20, 20);
+  static const BoxConstraints constraints = BoxConstraints(maxWidth: maxWidth);
+}
+
 /// Semantic color tokens exposed via [ThemeExtension] for light and dark modes.
 @immutable
 class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
@@ -143,7 +156,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
           Color.lerp(warningContainer, other.warningContainer, t) ??
           warningContainer,
       upi: Color.lerp(upi, other.upi, t) ?? upi,
-      upiContainer: Color.lerp(upiContainer, other.upiContainer, t) ?? upiContainer,
+      upiContainer:
+          Color.lerp(upiContainer, other.upiContainer, t) ?? upiContainer,
       cash: Color.lerp(cash, other.cash, t) ?? cash,
       cashContainer:
           Color.lerp(cashContainer, other.cashContainer, t) ?? cashContainer,

@@ -243,10 +243,12 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
       if (success && mounted) {
         Navigator.pop(context, true);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to add transaction: $e')),
+          const SnackBar(
+            content: Text('Failed to save transaction. Please try again.'),
+          ),
         );
       }
     }
@@ -341,7 +343,10 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                               ButtonSegment(
                                 value: 'expense',
                                 label: Text('Expense'),
-                                icon: Icon(Icons.arrow_upward_rounded, size: 18),
+                                icon: Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 18,
+                                ),
                               ),
                               ButtonSegment(
                                 value: 'income',
@@ -377,104 +382,113 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                         const SizedBox(height: 20),
 
                         // Hero always-visible ₹ Amount Input
-                        Container(
-                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
-                          decoration: BoxDecoration(
-                            color: accentColor.withValues(
-                              alpha: isDark ? 0.08 : 0.05,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _amountFocusNode.requestFocus(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 18,
                             ),
-                            borderRadius: AppRadii.xlBorder,
-                            border: Border.all(
-                              color: _amountFocusNode.hasFocus
-                                  ? accentColor.withValues(alpha: 0.45)
-                                  : accentColor.withValues(alpha: 0.15),
-                              width: _amountFocusNode.hasFocus ? 1.6 : 1,
+                            decoration: BoxDecoration(
+                              color: accentColor.withValues(
+                                alpha: isDark ? 0.08 : 0.05,
+                              ),
+                              borderRadius: AppRadii.xlBorder,
+                              border: Border.all(
+                                color: _amountFocusNode.hasFocus
+                                    ? accentColor.withValues(alpha: 0.45)
+                                    : accentColor.withValues(alpha: 0.15),
+                                width: _amountFocusNode.hasFocus ? 1.6 : 1,
+                              ),
                             ),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    '₹',
-                                    style: TextStyle(
-                                      fontSize: 34,
-                                      fontWeight: FontWeight.w700,
-                                      color: accentColor.withValues(alpha: 0.85),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  IntrinsicWidth(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        minWidth: 90,
-                                        maxWidth: 260,
+                            child: Column(
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      '₹',
+                                      style: TextStyle(
+                                        fontSize: 34,
+                                        fontWeight: FontWeight.w700,
+                                        color: accentColor.withValues(
+                                          alpha: 0.85,
+                                        ),
                                       ),
-                                      child: TextField(
-                                        controller: _amountController,
-                                        focusNode: _amountFocusNode,
-                                        autofocus: !isEditing,
-                                        textInputAction: TextInputAction.done,
-                                        textAlign: TextAlign.center,
-                                        onSubmitted: (_) => _evaluateAmount(),
-                                        onTapOutside: (_) {
-                                          _evaluateAmount();
-                                          FocusScope.of(context).unfocus();
-                                        },
-                                        onChanged: (_) => setState(() {}),
-                                        style: TextStyle(
-                                          fontSize: 42,
-                                          fontWeight: FontWeight.w800,
-                                          color: accentColor,
-                                          letterSpacing: -0.8,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    IntrinsicWidth(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 90,
+                                          maxWidth: 260,
+                                        ),
+                                        child: TextField(
+                                          controller: _amountController,
+                                          focusNode: _amountFocusNode,
+                                          autofocus: !isEditing,
+                                          textInputAction: TextInputAction.done,
+                                          textAlign: TextAlign.center,
+                                          onSubmitted: (_) => _evaluateAmount(),
+                                          onTapOutside: (_) {
+                                            _evaluateAmount();
+                                            FocusScope.of(context).unfocus();
+                                          },
+                                          onChanged: (_) => setState(() {}),
+                                          style: TextStyle(
+                                            fontSize: 42,
+                                            fontWeight: FontWeight.w800,
+                                            color: accentColor,
+                                            letterSpacing: -0.8,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                          decoration: InputDecoration(
+                                            hintText: '0',
+                                            hintStyle: TextStyle(
+                                              fontSize: 42,
+                                              fontWeight: FontWeight.w700,
+                                              color: accentColor.withValues(
+                                                alpha: 0.28,
+                                              ),
+                                            ),
+                                            border: InputBorder.none,
+                                            isDense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
+                                          keyboardType:
+                                              const TextInputType.numberWithOptions(
+                                                decimal: true,
+                                              ),
+                                          inputFormatters: [
+                                            FilteringTextInputFormatter.allow(
+                                              RegExp(r'[0-9+\-*/÷×−().\s]'),
+                                            ),
                                           ],
                                         ),
-                                        decoration: InputDecoration(
-                                          hintText: '0',
-                                          hintStyle: TextStyle(
-                                            fontSize: 42,
-                                            fontWeight: FontWeight.w700,
-                                            color: accentColor.withValues(
-                                              alpha: 0.28,
-                                            ),
-                                          ),
-                                          border: InputBorder.none,
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                        ),
-                                        keyboardType:
-                                            const TextInputType.numberWithOptions(
-                                              decimal: true,
-                                            ),
-                                        inputFormatters: [
-                                          FilteringTextInputFormatter.allow(
-                                            RegExp(r'[0-9+\-*/÷×−().\s]'),
-                                          ),
-                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              AnimatedSize(
-                                duration: const Duration(milliseconds: 200),
-                                curve: Curves.easeOutCubic,
-                                child: _amountFocusNode.hasFocus
-                                    ? MathOperationsBar(
-                                        controller: _amountController,
-                                        focusNode: _amountFocusNode,
-                                        onOperationApplied: () {
-                                          if (mounted) setState(() {});
-                                        },
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ],
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
+                        ),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          child: _amountFocusNode.hasFocus
+                              ? MathOperationsBar(
+                                  controller: _amountController,
+                                  focusNode: _amountFocusNode,
+                                  onOperationApplied: () {
+                                    if (mounted) setState(() {});
+                                  },
+                                )
+                              : const SizedBox.shrink(),
                         ),
                         const SizedBox(height: 22),
 

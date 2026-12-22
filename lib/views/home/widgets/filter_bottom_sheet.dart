@@ -38,7 +38,7 @@ void showFilterBottomSheet(
           List<String> displayCategories;
           if (selectedType == 'income') {
             displayCategories = categoryViewModel.incomeCategories;
-          } else if (selectedType == 'expense') {
+          } else if (selectedType == 'expense' || selectedType == 'split') {
             displayCategories = categoryViewModel.expenseCategories;
           } else {
             // If Type is 'All' (null), combine and deduplicate categories while maintaining settings order (expense first)
@@ -127,449 +127,493 @@ void showFilterBottomSheet(
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                  const SizedBox(height: 10),
+                            const SizedBox(height: 10),
 
-                  // Customized Choice Chips
-                  Row(
-                    children: [
-                      _buildTypeChip(
-                        context: context,
-                        label: 'All',
-                        isSelected: selectedType == null,
-                        selectedColor: theme.colorScheme.primary.withValues(
-                          alpha: 0.15,
-                        ),
-                        textColor: theme.colorScheme.primary,
-                        borderColor: theme.colorScheme.primary.withValues(
-                          alpha: 0.5,
-                        ),
-                        onTap: () {
-                          setState(() {
-                            selectedType = null;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _buildTypeChip(
-                        context: context,
-                        label: 'Income',
-                        isSelected: selectedType == 'income',
-                        selectedColor: Colors.green.withValues(alpha: 0.15),
-                        textColor: Colors.green.shade700,
-                        borderColor: Colors.green.withValues(alpha: 0.5),
-                        onTap: () {
-                          setState(() {
-                            selectedType = 'income';
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _buildTypeChip(
-                        context: context,
-                        label: 'Expense',
-                        isSelected: selectedType == 'expense',
-                        selectedColor: Colors.red.withValues(alpha: 0.15),
-                        textColor: Colors.red.shade700,
-                        borderColor: Colors.red.withValues(alpha: 0.5),
-                        onTap: () {
-                          setState(() {
-                            selectedType = 'expense';
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _buildTypeChip(
-                        context: context,
-                        label: 'Split',
-                        isSelected: selectedType == 'split',
-                        selectedColor: Colors.orange.withValues(alpha: 0.15),
-                        textColor: theme.brightness == Brightness.dark
-                            ? Colors.orange.shade300
-                            : Colors.orange.shade800,
-                        borderColor: Colors.orange.withValues(alpha: 0.5),
-                        onTap: () {
-                          setState(() {
-                            selectedType = 'split';
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
+                            // Customized Choice Chips
+                            Row(
+                              children: [
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'All',
+                                  isSelected: selectedType == null,
+                                  selectedColor: theme.colorScheme.primary
+                                      .withValues(alpha: 0.15),
+                                  textColor: theme.colorScheme.primary,
+                                  borderColor: theme.colorScheme.primary
+                                      .withValues(alpha: 0.5),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedType = null;
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'Income',
+                                  isSelected: selectedType == 'income',
+                                  selectedColor: Colors.green.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  textColor: Colors.green.shade700,
+                                  borderColor: Colors.green.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedType = 'income';
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'Expense',
+                                  isSelected: selectedType == 'expense',
+                                  selectedColor: Colors.red.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  textColor: Colors.red.shade700,
+                                  borderColor: Colors.red.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedType = 'expense';
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'Split',
+                                  isSelected: selectedType == 'split',
+                                  selectedColor: Colors.orange.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  textColor: theme.brightness == Brightness.dark
+                                      ? Colors.orange.shade300
+                                      : Colors.orange.shade800,
+                                  borderColor: Colors.orange.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedType = 'split';
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
 
-                  // Payment Method Filter
-                  Text(
-                    'Payment Method',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      _buildTypeChip(
-                        context: context,
-                        label: 'All',
-                        isSelected: selectedPaymentMethod == null,
-                        selectedColor: theme.colorScheme.primary.withValues(
-                          alpha: 0.15,
-                        ),
-                        textColor: theme.colorScheme.primary,
-                        borderColor: theme.colorScheme.primary.withValues(
-                          alpha: 0.5,
-                        ),
-                        onTap: () {
-                          setState(() {
-                            selectedPaymentMethod = null;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _buildTypeChip(
-                        context: context,
-                        label: 'UPI',
-                        isSelected: selectedPaymentMethod == 'upi',
-                        selectedColor: Colors.blue.withValues(alpha: 0.15),
-                        textColor: Colors.blue.shade700,
-                        borderColor: Colors.blue.withValues(alpha: 0.5),
-                        onTap: () {
-                          setState(() {
-                            selectedPaymentMethod = 'upi';
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _buildTypeChip(
-                        context: context,
-                        label: 'Cash',
-                        isSelected: selectedPaymentMethod == 'cash',
-                        selectedColor: Colors.amber.withValues(alpha: 0.15),
-                        textColor: Colors.amber.shade800,
-                        borderColor: Colors.amber.withValues(alpha: 0.5),
-                        onTap: () {
-                          setState(() {
-                            selectedPaymentMethod = 'cash';
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Category Filter (Always Visible)
-                  Text(
-                    'Category',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: Row(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8.0),
-                          child: ChoiceChip(
-                            label: const Text('All Categories'),
-                            selected: selectedCategories.isEmpty,
-                            selectedColor: theme.colorScheme.primary.withValues(
-                              alpha: 0.15,
-                            ),
-                            labelStyle: TextStyle(
-                              fontWeight: selectedCategories.isEmpty
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: selectedCategories.isEmpty
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                            onSelected: (selected) {
-                              AppHaptics.selectionClick(context);
-                              setState(() {
-                                selectedCategories.clear();
-                              });
-                            },
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(100),
-                            ),
-                            showCheckmark: false,
-                          ),
-                        ),
-                        ...displayCategories.map((category) {
-                          final isSelected = selectedCategories.contains(
-                            category,
-                          );
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8.0),
-                            child: ChoiceChip(
-                              label: Text(category),
-                              selected: isSelected,
-                              selectedColor: theme.colorScheme.primary
-                                  .withValues(alpha: 0.15),
-                              labelStyle: TextStyle(
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                color: isSelected
-                                    ? theme.colorScheme.primary
-                                    : theme.colorScheme.onSurfaceVariant,
+                            // Payment Method Filter
+                            Text(
+                              'Payment Method',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
                               ),
-                              onSelected: (selected) {
-                                AppHaptics.selectionClick(context);
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'All',
+                                  isSelected: selectedPaymentMethod == null,
+                                  selectedColor: theme.colorScheme.primary
+                                      .withValues(alpha: 0.15),
+                                  textColor: theme.colorScheme.primary,
+                                  borderColor: theme.colorScheme.primary
+                                      .withValues(alpha: 0.5),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedPaymentMethod = null;
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'UPI',
+                                  isSelected: selectedPaymentMethod == 'upi',
+                                  selectedColor: Colors.blue.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  textColor: Colors.blue.shade700,
+                                  borderColor: Colors.blue.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedPaymentMethod = 'upi';
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                _buildTypeChip(
+                                  context: context,
+                                  label: 'Cash',
+                                  isSelected: selectedPaymentMethod == 'cash',
+                                  selectedColor: Colors.amber.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  textColor: Colors.amber.shade800,
+                                  borderColor: Colors.amber.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                  onTap: () {
+                                    setState(() {
+                                      selectedPaymentMethod = 'cash';
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+
+                            // Category Filter (Always Visible)
+                            Text(
+                              'Category',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8.0),
+                                    child: ChoiceChip(
+                                      label: const Text('All Categories'),
+                                      selected: selectedCategories.isEmpty,
+                                      selectedColor: theme.colorScheme.primary
+                                          .withValues(alpha: 0.15),
+                                      labelStyle: TextStyle(
+                                        fontWeight: selectedCategories.isEmpty
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                        color: selectedCategories.isEmpty
+                                            ? theme.colorScheme.primary
+                                            : theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                      ),
+                                      onSelected: (selected) {
+                                        AppHaptics.selectionClick(context);
+                                        setState(() {
+                                          selectedCategories.clear();
+                                        });
+                                      },
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          100,
+                                        ),
+                                      ),
+                                      showCheckmark: false,
+                                    ),
+                                  ),
+                                  ...displayCategories.map((category) {
+                                    final isSelected = selectedCategories
+                                        .contains(category);
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                        right: 8.0,
+                                      ),
+                                      child: ChoiceChip(
+                                        label: Text(category),
+                                        selected: isSelected,
+                                        selectedColor: theme.colorScheme.primary
+                                            .withValues(alpha: 0.15),
+                                        labelStyle: TextStyle(
+                                          fontWeight: isSelected
+                                              ? FontWeight.bold
+                                              : FontWeight.normal,
+                                          color: isSelected
+                                              ? theme.colorScheme.primary
+                                              : theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                        ),
+                                        onSelected: (selected) {
+                                          AppHaptics.selectionClick(context);
+                                          setState(() {
+                                            if (selected) {
+                                              selectedCategories.add(category);
+                                            } else {
+                                              selectedCategories.remove(
+                                                category,
+                                              );
+                                            }
+                                          });
+                                        },
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            100,
+                                          ),
+                                        ),
+                                        showCheckmark: false,
+                                      ),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+
+                            // Date Range Label
+                            Text(
+                              'Date Range',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            // Quick Date Range Presets using sliding Period Selector
+                            _DateRangeSelector(
+                              startDate: selectedStartDate,
+                              endDate: selectedEndDate,
+                              onRangeChanged: (start, end) {
                                 setState(() {
-                                  if (selected) {
-                                    selectedCategories.add(category);
-                                  } else {
-                                    selectedCategories.remove(category);
-                                  }
+                                  selectedStartDate = start;
+                                  selectedEndDate = end;
                                 });
                               },
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(100),
-                              ),
-                              showCheckmark: false,
                             ),
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
+                            const SizedBox(height: 16),
 
-                  // Date Range Label
-                  Text(
-                    'Date Range',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
+                            // Date Fields Row
+                            Row(
+                              children: [
+                                _buildDatePickerField(
+                                  context: context,
+                                  label: 'Start Date',
+                                  selectedDate: selectedStartDate,
+                                  onTap: () async {
+                                    final now = DateTime.now();
+                                    final today = DateTime(
+                                      now.year,
+                                      now.month,
+                                      now.day,
+                                    );
+                                    final initialRange =
+                                        (selectedStartDate != null &&
+                                            selectedEndDate != null)
+                                        ? DateTimeRange(
+                                            start: selectedStartDate!,
+                                            end: selectedEndDate!,
+                                          )
+                                        : DateTimeRange(
+                                            start: today.subtract(
+                                              const Duration(days: 7),
+                                            ),
+                                            end: today,
+                                          );
 
-                  // Quick Date Range Presets using sliding Period Selector
-                  _DateRangeSelector(
-                    startDate: selectedStartDate,
-                    endDate: selectedEndDate,
-                    onRangeChanged: (start, end) {
-                      setState(() {
-                        selectedStartDate = start;
-                        selectedEndDate = end;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 16),
+                                    final DateTimeRange?
+                                    picked = await showDateRangePicker(
+                                      context: context,
+                                      firstDate: DateTime(2000),
+                                      lastDate: today,
+                                      initialDateRange: initialRange,
+                                      builder: (context, child) {
+                                        return Theme(
+                                          data: Theme.of(context).copyWith(
+                                            appBarTheme: AppBarTheme(
+                                              backgroundColor: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary,
+                                              foregroundColor: Theme.of(context)
+                                                  .colorScheme
+                                                  .onPrimary,
+                                            ),
+                                          ),
+                                          child: child!,
+                                        );
+                                      },
+                                    );
 
-                  // Date Fields Row
-                  Row(
-                    children: [
-                      _buildDatePickerField(
-                        context: context,
-                        label: 'Start Date',
-                        selectedDate: selectedStartDate,
-                        onTap: () async {
-                          final now = DateTime.now();
-                          final today = DateTime(now.year, now.month, now.day);
-                          final initialRange =
-                              (selectedStartDate != null &&
-                                  selectedEndDate != null)
-                              ? DateTimeRange(
-                                  start: selectedStartDate!,
-                                  end: selectedEndDate!,
-                                )
-                              : DateTimeRange(
-                                  start: today.subtract(
-                                    const Duration(days: 7),
-                                  ),
-                                  end: today,
-                                );
+                                    if (picked != null && context.mounted) {
+                                      setState(() {
+                                        selectedStartDate = picked.start;
+                                        selectedEndDate = picked.end;
+                                      });
+                                    }
+                                  },
+                                  onClear: () {
+                                    setState(() {
+                                      selectedStartDate = null;
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 12),
+                                _buildDatePickerField(
+                                  context: context,
+                                  label: 'End Date',
+                                  selectedDate: selectedEndDate,
+                                  onTap: () async {
+                                    final now = DateTime.now();
+                                    final today = DateTime(
+                                      now.year,
+                                      now.month,
+                                      now.day,
+                                    );
+                                    final initialRange =
+                                        (selectedStartDate != null &&
+                                            selectedEndDate != null)
+                                        ? DateTimeRange(
+                                            start: selectedStartDate!,
+                                            end: selectedEndDate!,
+                                          )
+                                        : DateTimeRange(
+                                            start: today.subtract(
+                                              const Duration(days: 7),
+                                            ),
+                                            end: today,
+                                          );
 
-                          final DateTimeRange? picked =
-                              await showDateRangePicker(
-                                context: context,
-                                firstDate: DateTime(2000),
-                                lastDate: today,
-                                initialDateRange: initialRange,
-                                builder: (context, child) {
-                                  return Theme(
-                                    data: Theme.of(context).copyWith(
-                                      appBarTheme: AppBarTheme(
-                                        backgroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                        foregroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .onPrimary,
-                                      ),
-                                    ),
-                                    child: child!,
-                                  );
-                                },
-                              );
+                                    final DateTimeRange?
+                                    picked = await showDateRangePicker(
+                                      context: context,
+                                      firstDate: DateTime(2000),
+                                      lastDate: today,
+                                      initialDateRange: initialRange,
+                                      builder: (context, child) {
+                                        return Theme(
+                                          data: Theme.of(context).copyWith(
+                                            appBarTheme: AppBarTheme(
+                                              backgroundColor: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary,
+                                              foregroundColor: Theme.of(context)
+                                                  .colorScheme
+                                                  .onPrimary,
+                                            ),
+                                          ),
+                                          child: child!,
+                                        );
+                                      },
+                                    );
 
-                          if (picked != null) {
-                            setState(() {
-                              selectedStartDate = picked.start;
-                              selectedEndDate = picked.end;
-                            });
-                          }
-                        },
-                        onClear: () {
-                          setState(() {
-                            selectedStartDate = null;
-                          });
-                        },
+                                    if (picked != null && context.mounted) {
+                                      setState(() {
+                                        selectedStartDate = picked.start;
+                                        selectedEndDate = picked.end;
+                                      });
+                                    }
+                                  },
+                                  onClear: () {
+                                    setState(() {
+                                      selectedEndDate = null;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                        ),
                       ),
-                      const SizedBox(width: 12),
-                      _buildDatePickerField(
-                        context: context,
-                        label: 'End Date',
-                        selectedDate: selectedEndDate,
-                        onTap: () async {
-                          final now = DateTime.now();
-                          final today = DateTime(now.year, now.month, now.day);
-                          final initialRange =
-                              (selectedStartDate != null &&
-                                  selectedEndDate != null)
-                              ? DateTimeRange(
-                                  start: selectedStartDate!,
-                                  end: selectedEndDate!,
-                                )
-                              : DateTimeRange(
-                                  start: today.subtract(
-                                    const Duration(days: 7),
-                                  ),
-                                  end: today,
-                                );
+                    ),
 
-                          final DateTimeRange? picked =
-                              await showDateRangePicker(
-                                context: context,
-                                firstDate: DateTime(2000),
-                                lastDate: today,
-                                initialDateRange: initialRange,
-                                builder: (context, child) {
-                                  return Theme(
-                                    data: Theme.of(context).copyWith(
-                                      appBarTheme: AppBarTheme(
-                                        backgroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                        foregroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .onPrimary,
-                                      ),
-                                    ),
-                                    child: child!,
-                                  );
-                                },
-                              );
-
-                          if (picked != null) {
-                            setState(() {
-                              selectedStartDate = picked.start;
-                              selectedEndDate = picked.end;
-                            });
-                          }
-                        },
-                        onClear: () {
-                          setState(() {
-                            selectedEndDate = null;
-                          });
-                        },
+                    // Pinned Actions Footer
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        border: Border(
+                          top: BorderSide(
+                            color: theme.colorScheme.outline.withValues(
+                              alpha: 0.1,
+                            ),
+                          ),
+                        ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                ],
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                AppHaptics.selectionClick(context);
+                                setState(() {
+                                  selectedType = null;
+                                  selectedPaymentMethod = null;
+                                  selectedCategories.clear();
+                                  selectedStartDate = null;
+                                  selectedEndDate = null;
+                                });
+                              },
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 15,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                side: BorderSide(
+                                  color: theme.colorScheme.outline.withValues(
+                                    alpha: 0.4,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                'Clear All',
+                                style: TextStyle(
+                                  color: theme.colorScheme.onSurface,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: () async {
+                                AppHaptics.mediumImpact(context);
+                                viewModel.setFilters(
+                                  type: selectedType,
+                                  categories: selectedCategories,
+                                  paymentMethod: selectedPaymentMethod,
+                                  startDate: selectedStartDate,
+                                  endDate: selectedEndDate,
+                                );
+                                await viewModel.loadTransactions(
+                                  forceRefresh: true,
+                                );
+                                if (context.mounted) {
+                                  Navigator.pop(context);
+                                }
+                              },
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 15,
+                                ),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              child: const Text(
+                                'Apply',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-
-          // Pinned Actions Footer
-          Container(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              border: Border(
-                top: BorderSide(
-                  color: theme.colorScheme.outline.withValues(alpha: 0.1),
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      AppHaptics.selectionClick(context);
-                      setState(() {
-                        selectedType = null;
-                        selectedPaymentMethod = null;
-                        selectedCategories.clear();
-                        selectedStartDate = null;
-                        selectedEndDate = null;
-                      });
-                    },
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      side: BorderSide(
-                        color: theme.colorScheme.outline.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Text(
-                      'Clear All',
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () async {
-                      AppHaptics.mediumImpact(context);
-                      viewModel.setFilters(
-                        type: selectedType,
-                        categories: selectedCategories,
-                        paymentMethod: selectedPaymentMethod,
-                        startDate: selectedStartDate,
-                        endDate: selectedEndDate,
-                      );
-                      await viewModel.loadTransactions(forceRefresh: true);
-                      if (context.mounted) {
-                        Navigator.pop(context);
-                      }
-                    },
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    child: const Text(
-                      'Apply',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
-  ),
-);
+          );
         },
       );
     },

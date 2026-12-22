@@ -13,6 +13,7 @@ import '../../../views/split/add_split_page.dart';
 import '../../../views/transaction/add_transaction_page.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_view.dart';
+import '../../../widgets/rounded_dismissible.dart';
 import 'active_filter_chips.dart';
 import 'transaction_tile.dart';
 
@@ -39,17 +40,14 @@ class _TxEntry extends _FeedEntry {
   const _TxEntry({required this.transaction, this.borrowerSplit});
 }
 
-/// Displays the date-grouped list of transactions with live summary card,
-/// active filter chips, and scroll-to-load-more pagination.
+/// Displays the date-grouped list of transactions with active filter chips.
 class TransactionListView extends StatefulWidget {
   final ScrollController? scrollController;
-  final VoidCallback? onOpenSplitTab;
   final VoidCallback? onAddTransaction;
 
   const TransactionListView({
     super.key,
     this.scrollController,
-    this.onOpenSplitTab,
     this.onAddTransaction,
   });
 
@@ -63,11 +61,10 @@ class _TransactionListViewState extends State<TransactionListView> {
   static final DateFormat _headerDateFormat = DateFormat('EEE, d MMM');
   static final DateFormat _headerDateYearFormat = DateFormat('d MMM yyyy');
 
-  List<TransactionModel>? _cachedPersonalTxs;
-  List<SplitExpenseModel>? _cachedSplitExpenses;
-  int _cachedSplitCount = -1;
+  int _cachedTxVersion = -1;
+  int _cachedSplitVersion = -1;
   String? _cachedFilterType;
-  List<String>? _cachedFilterCategories;
+  String? _cachedFilterCategoriesKey;
   String? _cachedPaymentMethod;
   DateTime? _cachedStartDate;
   DateTime? _cachedEndDate;
@@ -79,19 +76,20 @@ class _TransactionListViewState extends State<TransactionListView> {
     TransactionViewModel viewModel,
     SplitViewModel splitViewModel,
   ) {
-    final personalTxs = viewModel.filteredTransactions;
-    final splits = splitViewModel.splitExpenses;
-    if (identical(_cachedPersonalTxs, personalTxs) &&
-        identical(_cachedSplitExpenses, splits) &&
-        _cachedSplitCount == splits.length &&
+    final categoriesKey = viewModel.filterCategories.join(',');
+    if (_cachedTxVersion == viewModel.stateVersion &&
+        _cachedSplitVersion == splitViewModel.stateVersion &&
         _cachedFilterType == viewModel.filterType &&
-        identical(_cachedFilterCategories, viewModel.filterCategories) &&
+        _cachedFilterCategoriesKey == categoriesKey &&
         _cachedPaymentMethod == viewModel.filterPaymentMethod &&
         _cachedStartDate == viewModel.filterStartDate &&
         _cachedEndDate == viewModel.filterEndDate &&
         _cachedSearchQuery == viewModel.searchQuery) {
       return;
     }
+
+    final personalTxs = viewModel.filteredTransactions;
+    final splits = splitViewModel.splitExpenses;
 
     final borrowerSplitTxs = splitViewModel.getBorrowerSplitTransactions(
       type: viewModel.filterType,
@@ -152,11 +150,10 @@ class _TransactionListViewState extends State<TransactionListView> {
       }
     }
 
-    _cachedPersonalTxs = personalTxs;
-    _cachedSplitExpenses = splits;
-    _cachedSplitCount = splits.length;
+    _cachedTxVersion = viewModel.stateVersion;
+    _cachedSplitVersion = splitViewModel.stateVersion;
     _cachedFilterType = viewModel.filterType;
-    _cachedFilterCategories = viewModel.filterCategories;
+    _cachedFilterCategoriesKey = categoriesKey;
     _cachedPaymentMethod = viewModel.filterPaymentMethod;
     _cachedStartDate = viewModel.filterStartDate;
     _cachedEndDate = viewModel.filterEndDate;
@@ -168,29 +165,14 @@ class _TransactionListViewState extends State<TransactionListView> {
   void initState() {
     super.initState();
     _scrollController = widget.scrollController ?? ScrollController();
-    _scrollController.addListener(_onScroll);
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_onScroll);
     if (widget.scrollController == null) {
       _scrollController.dispose();
     }
     super.dispose();
-  }
-
-  void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
-      final viewModel = Provider.of<TransactionViewModel>(
-        context,
-        listen: false,
-      );
-      if (!viewModel.isLoadingMore && viewModel.hasMore) {
-        viewModel.loadMoreTransactions();
-      }
-    }
   }
 
   Future<void> _openTransaction(
@@ -281,16 +263,12 @@ class _TransactionListViewState extends State<TransactionListView> {
       }
     }
 
-    final result = await Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => AddTransactionPage(transaction: t),
       ),
     );
-    if (result == true && context.mounted) {
-      viewModel.loadTransactions();
-      splitVM.loadSplitExpenses();
-    }
   }
 
   @override
@@ -368,12 +346,6 @@ class _TransactionListViewState extends State<TransactionListView> {
                         itemCount: _cachedFeedEntries.length + 1,
                         itemBuilder: (context, index) {
                           if (index == _cachedFeedEntries.length) {
-                            if (viewModel.isLoadingMore) {
-                              return const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 24),
-                                child: Center(child: LoadingIndicator()),
-                              );
-                            }
                             return const SizedBox(
                               height: AppSpacing.fabClearance,
                             );
@@ -455,21 +427,106 @@ class _TransactionListViewState extends State<TransactionListView> {
     SplitViewModel splitViewModel,
   ) {
     final isBorrowerSplit = t.id.startsWith('split_borrower_');
+    final isPayerSplit =
+        !isBorrowerSplit &&
+        ((t.description != null &&
+                t.description!.toLowerCase().startsWith('split:')) ||
+            t.paymentMethod == 'split');
+    final isSettled = isBorrowerSplit && borrowerSplit?.status == 'settled';
     final semantics = AppSemanticColors.of(context);
+    final theme = Theme.of(context);
 
-    return Dismissible(
-      key: Key(t.id),
-      background: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: semantics.expense,
-          borderRadius: AppRadii.lgBorder,
-        ),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_rounded, color: Colors.white),
-      ),
-      direction: DismissDirection.endToStart,
+    final Color? swipeRightColor;
+    final IconData? swipeRightIcon;
+    final Future<void> Function()? onSwipeRight;
+
+    if (isBorrowerSplit && borrowerSplit != null) {
+      swipeRightColor = isSettled ? semantics.warning : semantics.income;
+      swipeRightIcon = isSettled
+          ? Icons.undo_rounded
+          : Icons.check_circle_outline_rounded;
+      onSwipeRight = () async {
+        final confirm = await showAppConfirmDialog(
+          context: context,
+          title: isSettled ? 'Mark as Pending?' : 'Mark as Settled?',
+          message: isSettled
+              ? 'Revert "${borrowerSplit.description}" back to pending?'
+              : 'Mark "${borrowerSplit.description}" as settled?',
+          icon: isSettled
+              ? Icons.undo_rounded
+              : Icons.check_circle_outline_rounded,
+          accentColor: isSettled ? semantics.warning : semantics.income,
+          confirmLabel: isSettled ? 'Mark Pending' : 'Mark Settled',
+        );
+        if (!confirm || !context.mounted) return;
+        final splitVM = context.read<SplitViewModel>();
+        await splitVM.toggleSettled(borrowerSplit, transactionVM: viewModel);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isSettled
+                    ? 'Marked "${borrowerSplit.description}" as pending'
+                    : 'Marked "${borrowerSplit.description}" as settled',
+              ),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      };
+    } else if (!isPayerSplit && !isBorrowerSplit) {
+      swipeRightColor = theme.colorScheme.primary;
+      swipeRightIcon = Icons.copy_rounded;
+      onSwipeRight = () async {
+        final label =
+            (t.description != null && t.description!.trim().isNotEmpty)
+            ? t.description!.trim()
+            : t.category;
+        final confirm = await showAppConfirmDialog(
+          context: context,
+          title: 'Duplicate Transaction?',
+          message:
+              'Create a copy of "$label" for today (${CurrencyFormatter.format(t.amount, trimZeroDecimals: true)})?',
+          icon: Icons.copy_rounded,
+          accentColor: theme.colorScheme.primary,
+          confirmLabel: 'Duplicate',
+        );
+        if (!confirm || !context.mounted) return;
+        final messenger = ScaffoldMessenger.of(context);
+        final created = await viewModel.duplicateTransactionForToday(t);
+        if (!context.mounted) return;
+        if (created != null) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text('Duplicated "$label" for today'),
+              action: SnackBarAction(
+                label: 'UNDO',
+                onPressed: () {
+                  viewModel.deleteTransaction(created.id);
+                },
+              ),
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        } else if (viewModel.errorMessage != null) {
+          messenger.showSnackBar(
+            SnackBar(content: Text(viewModel.errorMessage!)),
+          );
+        }
+      };
+    } else {
+      swipeRightColor = null;
+      swipeRightIcon = null;
+      onSwipeRight = null;
+    }
+
+    return RoundedDismissible(
+      key: Key('rd_${t.id}'),
+      itemKey: Key(t.id),
+      backgroundColor: semantics.expense,
+      startToEndBackgroundColor: swipeRightColor,
+      startToEndIcon: swipeRightIcon,
+      onSwipeRight: onSwipeRight,
       confirmDismiss: (_) => showAppConfirmDialog(
         context: context,
         title: isBorrowerSplit ? 'Delete Split Expense' : 'Delete Transaction',
@@ -492,6 +549,7 @@ class _TransactionListViewState extends State<TransactionListView> {
       child: TransactionTile(
         transaction: t,
         borrowerSplit: borrowerSplit,
+        margin: EdgeInsets.zero,
         onTap: () => _openTransaction(
           context,
           t,

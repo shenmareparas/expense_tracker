@@ -59,9 +59,8 @@ class _LoginPageState extends State<LoginPage> {
     }
 
     if (!success && mounted && authViewModel.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(authViewModel.errorMessage!)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(authViewModel.errorMessage!)));
     }
   }
 

@@ -1,7 +1,6 @@
 import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
-import 'package:open_file/open_file.dart';
 
 import '../models/transaction.dart';
 import '../services/auth_service.dart';
@@ -29,7 +28,51 @@ class PdfExportOutcome {
 /// are cached and only recalculated when the underlying transaction
 /// list changes.
 class TransactionViewModel extends ChangeNotifier {
-  final DatabaseService _databaseService = DatabaseService.instance;
+  final DatabaseService _databaseService;
+  final AuthService _authService;
+  final PdfExportService _pdfExportService;
+
+  TransactionViewModel({
+    DatabaseService? databaseService,
+    AuthService? authService,
+    PdfExportService? pdfExportService,
+  }) : _databaseService = databaseService ?? DatabaseService.instance,
+       _authService = authService ?? AuthService.instance,
+       _pdfExportService = pdfExportService ?? PdfExportService.instance;
+
+  int _stateVersion = 0;
+
+  /// Monotonic counter incremented on every [notifyListeners] call so
+  /// downstream memoization caches reliably detect in-place mutations.
+  int get stateVersion => _stateVersion;
+
+  @override
+  void notifyListeners() {
+    _stateVersion++;
+    super.notifyListeners();
+  }
+
+  /// Clears all in-memory state on sign-out to prevent cross-user leakage.
+  void reset() {
+    _transactions = [];
+    _filteredTransactions = [];
+    _analyticsTransactions = [];
+    _hasAnalyticsSnapshot = false;
+    _isLoadingAnalytics = false;
+    _analyticsRequestId++;
+    _searchQuery = '';
+    _filterType = null;
+    _filterCategories = [];
+    _filterPaymentMethod = null;
+    _filterStartDate = null;
+    _filterEndDate = null;
+    _analyticsStartDate = null;
+    _analyticsEndDate = null;
+    _isLoading = false;
+    _isSaving = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
 
   List<TransactionModel> _transactions = [];
   List<TransactionModel> get transactions => _transactions;
@@ -44,10 +87,6 @@ class TransactionViewModel extends ChangeNotifier {
   List<TransactionModel> _filteredTransactions = [];
   List<TransactionModel> get filteredTransactions => _filteredTransactions;
 
-  static const int _pageSize = 20;
-  int _currentOffset = 0;
-  bool _hasMore = true;
-  bool get hasMore => _hasMore;
   List<TransactionModel> _analyticsTransactions = [];
   bool _hasAnalyticsSnapshot = false;
   bool get hasAnalyticsSnapshot => _hasAnalyticsSnapshot;
@@ -106,7 +145,7 @@ class TransactionViewModel extends ChangeNotifier {
 
   void setSearchQuery(String query) {
     _searchQuery = query;
-    _recomputeAggregates();
+    _recomputeFiltered();
     notifyListeners();
   }
 
@@ -119,51 +158,13 @@ class TransactionViewModel extends ChangeNotifier {
     _searchQuery = '';
     _hasAnalyticsSnapshot = false;
     _analyticsTransactions = [];
+    _analyticsStartDate = null;
+    _analyticsEndDate = null;
     notifyListeners();
   }
 
-  // ── Cached Computed Properties ────────────────────────────────────────
-
-  double _totalIncome = 0;
-  double get totalIncome => _totalIncome;
-
-  double _totalExpense = 0;
-  double get totalExpense => _totalExpense;
-
-  double get totalBalance => _totalIncome - _totalExpense;
-
-  Map<String, double> _expensesByCategory = {};
-  Map<String, double> get expensesByCategory => _expensesByCategory;
-
-  List<MapEntry<String, double>> _sortedExpensesByCategory = [];
-  List<MapEntry<String, double>> get sortedExpensesByCategory =>
-      _sortedExpensesByCategory;
-
-  /// Recalculates all aggregates from the current transaction list.
-  void _recomputeAggregates() {
-    _totalIncome = 0;
-    _totalExpense = 0;
-    final map = <String, double>{};
-
-    final source = _hasAnalyticsSnapshot
-        ? _analyticsTransactions
-        : _transactions;
-    final data = _applySearch(source);
-
-    for (final t in data) {
-      if (t.type == 'income') {
-        _totalIncome += t.amount;
-      } else {
-        _totalExpense += t.amount;
-        map[t.category] = (map[t.category] ?? 0) + t.amount;
-      }
-    }
-
-    _expensesByCategory = map;
-    _sortedExpensesByCategory = map.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    // Cache the filtered list so the getter doesn't rebuild it every frame.
+  /// Recomputes the locally search-filtered transaction list.
+  void _recomputeFiltered() {
     _filteredTransactions = _applySearch(_transactions);
   }
 
@@ -185,9 +186,6 @@ class TransactionViewModel extends ChangeNotifier {
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
-  bool _isLoadingMore = false;
-  bool get isLoadingMore => _isLoadingMore;
-
   bool _isSaving = false;
   bool get isSaving => _isSaving;
 
@@ -199,8 +197,6 @@ class TransactionViewModel extends ChangeNotifier {
   Future<void> loadTransactions({bool forceRefresh = false}) async {
     _isLoading = true;
     _errorMessage = null;
-    _currentOffset = 0;
-    _hasMore = false;
     _hasAnalyticsSnapshot = false;
     _analyticsTransactions = [];
     notifyListeners();
@@ -216,48 +212,11 @@ class TransactionViewModel extends ChangeNotifier {
         endDate: _filterEndDate,
       );
       _transactions = List.from(result);
-
-      _hasMore = false;
-      _currentOffset = _transactions.length;
-      _recomputeAggregates();
+      _recomputeFiltered();
     } catch (e) {
       _errorMessage = _mapError(e);
     } finally {
       _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  /// Loads the next page of transactions and appends to the list.
-  Future<void> loadMoreTransactions() async {
-    if (_isLoadingMore || !_hasMore) return;
-
-    _isLoadingMore = true;
-    notifyListeners();
-
-    try {
-      final nextBatch = await _databaseService.getTransactions(
-        forceRefresh:
-            false, // paginated requests naturally bypass the full cache
-        limit: _pageSize,
-        offset: _currentOffset,
-        type: _filterType,
-        categories: _filterCategories,
-        paymentMethod: _filterPaymentMethod,
-        startDate: _filterStartDate,
-        endDate: _filterEndDate,
-      );
-      _transactions.addAll(nextBatch);
-
-      _hasMore = nextBatch.length == _pageSize;
-      _currentOffset = _transactions.length;
-      _hasAnalyticsSnapshot = false;
-      _analyticsTransactions = [];
-      _recomputeAggregates();
-    } catch (e) {
-      _errorMessage = _mapError(e);
-    } finally {
-      _isLoadingMore = false;
       notifyListeners();
     }
   }
@@ -293,11 +252,47 @@ class TransactionViewModel extends ChangeNotifier {
 
       _hasAnalyticsSnapshot = false;
       _analyticsTransactions = [];
-      _recomputeAggregates();
+      _recomputeFiltered();
       return true;
     } catch (e) {
       _errorMessage = _mapError(e);
       return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  /// Duplicates [source] with the current timestamp and returns the newly
+  /// created record so callers can offer an immediate undo action.
+  Future<TransactionModel?> duplicateTransactionForToday(
+    TransactionModel source,
+  ) async {
+    _isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final created = await _databaseService.addTransaction(
+        amount: source.amount,
+        type: source.type,
+        category: source.category,
+        description: source.description,
+        paymentMethod: source.paymentMethod,
+        transactionDate: DateTime.now(),
+      );
+
+      _transactions.add(created);
+      _transactions.sort(
+        (a, b) => b.transactionDate.compareTo(a.transactionDate),
+      );
+      _hasAnalyticsSnapshot = false;
+      _analyticsTransactions = [];
+      _recomputeFiltered();
+      return created;
+    } catch (e) {
+      _errorMessage = _mapError(e);
+      return null;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -340,7 +335,7 @@ class TransactionViewModel extends ChangeNotifier {
     _hasAnalyticsSnapshot = false;
     _analyticsTransactions = [];
 
-    _recomputeAggregates();
+    _recomputeFiltered();
     notifyListeners();
 
     try {
@@ -352,7 +347,7 @@ class TransactionViewModel extends ChangeNotifier {
       await _databaseService.deleteTransaction(id);
     } catch (e) {
       _transactions.insert(index, backup);
-      _recomputeAggregates();
+      _recomputeFiltered();
       _errorMessage = 'Failed to delete transaction';
       notifyListeners();
     }
@@ -369,7 +364,6 @@ class TransactionViewModel extends ChangeNotifier {
   }) async {
     _isSaving = true;
     _errorMessage = null;
-    notifyListeners();
 
     final index = _transactions.indexWhere((t) => t.id == id);
     TransactionModel? backup;
@@ -385,9 +379,9 @@ class TransactionViewModel extends ChangeNotifier {
         transactionDate: transactionDate,
       );
       _transactions[index] = updated;
-      _recomputeAggregates();
-      notifyListeners();
+      _recomputeFiltered();
     }
+    notifyListeners();
 
     try {
       await _databaseService.updateTransaction(
@@ -405,8 +399,7 @@ class TransactionViewModel extends ChangeNotifier {
     } catch (e) {
       if (backup != null) {
         _transactions[index] = backup;
-        _recomputeAggregates();
-        notifyListeners();
+        _recomputeFiltered();
       }
       _errorMessage = _mapError(e);
       return false;
@@ -449,7 +442,6 @@ class TransactionViewModel extends ChangeNotifier {
       if (requestId != _analyticsRequestId) return;
       _analyticsTransactions = List.from(result);
       _hasAnalyticsSnapshot = true;
-      _recomputeAggregates();
     } catch (e) {
       if (requestId != _analyticsRequestId) return;
       _errorMessage = _mapError(e);
@@ -501,8 +493,9 @@ class TransactionViewModel extends ChangeNotifier {
     String? paymentMethod,
     DateTime? startDate,
     DateTime? endDate,
+    List<TransactionModel> extraBorrowerSplits = const [],
   }) {
-    return _transactions.where((tx) {
+    final base = _transactions.where((tx) {
       if (startDate != null && tx.transactionDate.isBefore(startDate)) {
         return false;
       }
@@ -526,7 +519,13 @@ class TransactionViewModel extends ChangeNotifier {
         return false;
       }
       return true;
-    }).toList();
+    });
+
+    if (extraBorrowerSplits.isEmpty) {
+      return base.toList();
+    }
+    return [...base, ...extraBorrowerSplits]
+      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
   }
 
   /// Fetches matching transactions, builds a PDF statement, and executes [action].
@@ -540,8 +539,9 @@ class TransactionViewModel extends ChangeNotifier {
     DateTime? startDate,
     DateTime? endDate,
     Rect? sharePositionOrigin,
+    List<TransactionModel> extraBorrowerSplits = const [],
   }) async {
-    final matching = await fetchTransactionsForExport(
+    final fetched = await fetchTransactionsForExport(
       type: type,
       categories: categories,
       paymentMethod: paymentMethod,
@@ -549,18 +549,23 @@ class TransactionViewModel extends ChangeNotifier {
       endDate: endDate,
     );
 
+    final matching = extraBorrowerSplits.isEmpty
+        ? fetched
+        : ([...fetched, ...extraBorrowerSplits]
+            ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate)));
+
     if (matching.isEmpty) {
       return const PdfExportOutcome(isEmpty: true);
     }
 
-    final user = AuthService.instance.currentUser;
+    final user = _authService.currentUser;
     final userName =
         user?.userMetadata?['name'] as String? ??
         user?.userMetadata?['full_name'] as String? ??
         '';
     final userEmail = user?.email ?? '';
 
-    final pdfBytes = await PdfExportService.instance.generateTransactionPdf(
+    final pdfBytes = await _pdfExportService.generateTransactionPdf(
       transactions: matching,
       title: title,
       userName: userName,
@@ -568,21 +573,20 @@ class TransactionViewModel extends ChangeNotifier {
       startDate: startDate,
       endDate: endDate,
       filterType: type,
-      filterCategories: categories,
       filterPaymentMethod: paymentMethod,
     );
 
     if (action == 'view') {
-      final result = await PdfExportService.instance.viewPdf(
+      final result = await _pdfExportService.viewPdf(
         bytes: pdfBytes,
         fileName: fileName,
       );
-      if (result.type != ResultType.done) {
+      if (!result.success) {
         return PdfExportOutcome(viewErrorMessage: result.message);
       }
       return const PdfExportOutcome();
     } else if (action == 'share') {
-      await PdfExportService.instance.sharePdf(
+      await _pdfExportService.sharePdf(
         bytes: pdfBytes,
         fileName: fileName,
         subject: 'Expense Tracker Statement ($title)',
@@ -590,7 +594,7 @@ class TransactionViewModel extends ChangeNotifier {
       );
       return const PdfExportOutcome();
     } else {
-      final path = await PdfExportService.instance.savePdfToStorage(
+      final path = await _pdfExportService.savePdfToStorage(
         bytes: pdfBytes,
         fileName: fileName,
       );

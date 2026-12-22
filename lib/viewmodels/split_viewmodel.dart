@@ -52,16 +52,25 @@ class SplitViewModel extends ChangeNotifier {
 
   List<ProfileModel> _remoteProfiles = [];
   List<ProfileModel> _customProfiles = [];
+  List<ProfileModel>? _combinedProfilesCache;
+
+  void _invalidateProfilesCache() {
+    _combinedProfilesCache = null;
+  }
 
   List<ProfileModel> get profiles {
+    if (_combinedProfilesCache != null) return _combinedProfilesCache!;
     // Combine remote and custom profiles without duplicates
-    final combined = <ProfileModel>[..._remoteProfiles];
-    for (final custom in _customProfiles) {
-      if (!combined.any((p) => p.id == custom.id)) {
-        combined.add(custom);
-      }
+    final seenIds = <String>{};
+    final combined = <ProfileModel>[];
+    for (final p in _remoteProfiles) {
+      if (seenIds.add(p.id)) combined.add(p);
     }
-    return combined;
+    for (final custom in _customProfiles) {
+      if (seenIds.add(custom.id)) combined.add(custom);
+    }
+    _combinedProfilesCache = List<ProfileModel>.unmodifiable(combined);
+    return _combinedProfilesCache!;
   }
 
   List<SplitExpenseModel> _splitExpenses = [];
@@ -86,6 +95,35 @@ class SplitViewModel extends ChangeNotifier {
   String? _mockUserId;
   String? get currentUserId => _mockUserId ?? _authService.currentUser?.id;
 
+  int _stateVersion = 0;
+
+  /// Monotonic counter incremented on every [notifyListeners] call so
+  /// downstream memoization caches detect in-place mutations reliably.
+  int get stateVersion => _stateVersion;
+
+  /// Clears all in-memory state on sign-out to prevent cross-user leakage.
+  void reset() {
+    _remoteProfiles = [];
+    _customProfiles = [];
+    _combinedProfilesCache = null;
+    _splitExpenses = [];
+    _hiddenFriendIds = {};
+    _lastSettlementByPartner.clear();
+    _partnerBalanceCache = null;
+    _partnerBalanceCacheUserId = null;
+    _cachedTotalOwedToUser = 0.0;
+    _cachedTotalUserOwes = 0.0;
+    _isLoading = false;
+    _isSaving = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  String _scopedPrefsKey(String base) {
+    final uid = currentUserId;
+    return uid != null ? '${base}_$uid' : base;
+  }
+
   @visibleForTesting
   void setMockData({
     List<SplitExpenseModel>? splitExpenses,
@@ -97,6 +135,9 @@ class SplitViewModel extends ChangeNotifier {
     if (profiles != null) _remoteProfiles = profiles;
     if (customProfiles != null) _customProfiles = customProfiles;
     if (mockUserId != null) _mockUserId = mockUserId;
+    _invalidateProfilesCache();
+    _partnerBalanceCache = null;
+    _partnerBalanceCacheUserId = null;
   }
 
   /// Display name of the currently signed-in user (name from metadata, or email prefix, or 'You').
@@ -108,98 +149,102 @@ class SplitViewModel extends ChangeNotifier {
     return email.isNotEmpty ? email.split('@').first : 'You';
   }
 
-  /// Email of the currently signed-in user, or empty string.
-  String get currentUserEmail => _authService.currentUser?.email ?? '';
-
   // ── Computed Balances ───────────────────────────────────────────────
-
-  /// Amount others owe the current user (where status == 'pending' and payer == currentUser)
-  double get totalOwedToUser {
-    final uid = currentUserId;
-    if (uid == null) return 0.0;
-    double sum = 0.0;
-    for (final s in _splitExpenses) {
-      if (s.status == 'pending' && s.payerId == uid) {
-        sum += s.amount;
-      }
-    }
-    return sum;
-  }
-
-  /// Amount current user owes others (where status == 'pending' and borrower == currentUser)
-  double get totalUserOwes {
-    final uid = currentUserId;
-    if (uid == null) return 0.0;
-    double sum = 0.0;
-    for (final s in _splitExpenses) {
-      if (s.status == 'pending' && s.borrowerId == uid) {
-        sum += s.amount;
-      }
-    }
-    return sum;
-  }
 
   Map<String, PartnerBalanceSummary>? _partnerBalanceCache;
   String? _partnerBalanceCacheUserId;
+  double _cachedTotalOwedToUser = 0.0;
+  double _cachedTotalUserOwes = 0.0;
 
   @override
   void notifyListeners() {
+    _stateVersion++;
     _partnerBalanceCache = null;
     _partnerBalanceCacheUserId = null;
     super.notifyListeners();
   }
 
+  void _ensurePartnerBalanceCache() {
+    final uid = currentUserId;
+    if (uid == null) {
+      _partnerBalanceCache = const {};
+      _partnerBalanceCacheUserId = null;
+      _cachedTotalOwedToUser = 0.0;
+      _cachedTotalUserOwes = 0.0;
+      return;
+    }
+    if (_partnerBalanceCache != null && _partnerBalanceCacheUserId == uid) {
+      return;
+    }
+
+    final map =
+        <
+          String,
+          ({double owed, double owes, int count, DateTime latestDate})
+        >{};
+    double totalOwed = 0.0;
+    double totalOwes = 0.0;
+
+    for (final s in _splitExpenses) {
+      final isPending = s.status == 'pending';
+      if (s.payerId == uid && isPending) totalOwed += s.amount;
+      if (s.borrowerId == uid && isPending) totalOwes += s.amount;
+
+      if (s.payerId == uid && s.borrowerId != uid) {
+        final prev = map[s.borrowerId];
+        map[s.borrowerId] = (
+          owed: (prev?.owed ?? 0.0) + (isPending ? s.amount : 0.0),
+          owes: prev?.owes ?? 0.0,
+          count: (prev?.count ?? 0) + 1,
+          latestDate: prev == null || s.expenseDate.isAfter(prev.latestDate)
+              ? s.expenseDate
+              : prev.latestDate,
+        );
+      } else if (s.borrowerId == uid && s.payerId != uid) {
+        final prev = map[s.payerId];
+        map[s.payerId] = (
+          owed: prev?.owed ?? 0.0,
+          owes: (prev?.owes ?? 0.0) + (isPending ? s.amount : 0.0),
+          count: (prev?.count ?? 0) + 1,
+          latestDate: prev == null || s.expenseDate.isAfter(prev.latestDate)
+              ? s.expenseDate
+              : prev.latestDate,
+        );
+      }
+    }
+
+    _cachedTotalOwedToUser = totalOwed;
+    _cachedTotalUserOwes = totalOwes;
+    _partnerBalanceCache = map.map(
+      (key, v) => MapEntry(
+        key,
+        PartnerBalanceSummary(
+          owedToUser: v.owed,
+          userOwes: v.owes,
+          splitCount: v.count,
+          latestExpenseDate: v.latestDate,
+        ),
+      ),
+    );
+    _partnerBalanceCacheUserId = uid;
+  }
+
+  /// Amount others owe the current user (where status == 'pending' and payer == currentUser)
+  double get totalOwedToUser {
+    _ensurePartnerBalanceCache();
+    return _cachedTotalOwedToUser;
+  }
+
+  /// Amount current user owes others (where status == 'pending' and borrower == currentUser)
+  double get totalUserOwes {
+    _ensurePartnerBalanceCache();
+    return _cachedTotalUserOwes;
+  }
+
   /// Returns the pre-aggregated balance summary for [partnerId] in O(1) after
   /// a single O(splits) pass per state update.
   PartnerBalanceSummary getPartnerBalance(String partnerId) {
-    final uid = currentUserId;
-    if (uid == null) return const PartnerBalanceSummary();
-
-    if (_partnerBalanceCache == null || _partnerBalanceCacheUserId != uid) {
-      final map =
-          <
-            String,
-            ({double owed, double owes, int count, DateTime latestDate})
-          >{};
-      for (final s in _splitExpenses) {
-        if (s.payerId == uid && s.borrowerId != uid) {
-          final prev = map[s.borrowerId];
-          map[s.borrowerId] = (
-            owed:
-                (prev?.owed ?? 0.0) + (s.status == 'pending' ? s.amount : 0.0),
-            owes: prev?.owes ?? 0.0,
-            count: (prev?.count ?? 0) + 1,
-            latestDate: prev == null || s.expenseDate.isAfter(prev.latestDate)
-                ? s.expenseDate
-                : prev.latestDate,
-          );
-        } else if (s.borrowerId == uid && s.payerId != uid) {
-          final prev = map[s.payerId];
-          map[s.payerId] = (
-            owed: prev?.owed ?? 0.0,
-            owes:
-                (prev?.owes ?? 0.0) + (s.status == 'pending' ? s.amount : 0.0),
-            count: (prev?.count ?? 0) + 1,
-            latestDate: prev == null || s.expenseDate.isAfter(prev.latestDate)
-                ? s.expenseDate
-                : prev.latestDate,
-          );
-        }
-      }
-      _partnerBalanceCache = map.map(
-        (key, v) => MapEntry(
-          key,
-          PartnerBalanceSummary(
-            owedToUser: v.owed,
-            userOwes: v.owes,
-            splitCount: v.count,
-            latestExpenseDate: v.latestDate,
-          ),
-        ),
-      );
-      _partnerBalanceCacheUserId = uid;
-    }
-
+    _ensurePartnerBalanceCache();
     return _partnerBalanceCache![partnerId] ?? const PartnerBalanceSummary();
   }
 
@@ -249,22 +294,91 @@ class SplitViewModel extends ChangeNotifier {
       _remoteProfiles = await _databaseService.getProfiles(
         forceRefresh: forceRefresh,
       );
+      _invalidateProfilesCache();
     } catch (e) {
       _errorMessage = _mapError(e);
     }
-    await loadCustomProfiles();
+    await loadCustomProfiles(forceRefresh: forceRefresh);
     notifyListeners();
   }
 
-  Future<void> loadCustomProfiles() async {
+  /// Automatically migrates any legacy local custom friends from
+  /// `SharedPreferences` into the Supabase `custom_friends` table once per
+  /// user. Local keys are only cleared after cloud upsert succeeds so offline
+  /// users never lose data on app update.
+  Future<void> _migrateLocalCustomFriendsIfNeeded(
+    SharedPreferences prefs,
+  ) async {
+    final uid = currentUserId;
+    if (uid == null) return;
+
+    final migratedKey = _scopedPrefsKey('custom_friends_migrated');
+    if (prefs.getBool(migratedKey) == true) return;
+
+    final scopedKey = _scopedPrefsKey('custom_friend_profiles');
+    final legacyKey = 'custom_friend_profiles';
+    final scopedList = prefs.getStringList(scopedKey) ?? const <String>[];
+    final legacyList = prefs.getStringList(legacyKey) ?? const <String>[];
+
+    final deduped = <String, ProfileModel>{};
+    for (final raw in [...legacyList, ...scopedList]) {
+      try {
+        final jsonMap = jsonDecode(raw) as Map<String, dynamic>;
+        final profile = ProfileModel.fromJson(jsonMap);
+        deduped[profile.id] = profile;
+      } catch (_) {}
+    }
+
+    if (deduped.isEmpty) {
+      await prefs.setBool(migratedKey, true);
+      return;
+    }
+
     try {
-      final prefs = await _getPrefs();
-      final list = prefs.getStringList('custom_friend_profiles') ?? [];
-      _customProfiles = list.map((item) {
-        final jsonMap = jsonDecode(item) as Map<String, dynamic>;
-        return ProfileModel.fromJson(jsonMap);
-      }).toList();
+      await _databaseService.upsertCustomFriends(deduped.values.toList());
+      await prefs.setBool(migratedKey, true);
+      await prefs.remove(scopedKey);
+      await prefs.remove(legacyKey);
+    } catch (_) {
+      // Leave local data intact so the next online launch retries migration.
+    }
+  }
+
+  Future<void> loadCustomProfiles({bool forceRefresh = false}) async {
+    SharedPreferences? prefs;
+    try {
+      prefs = await _getPrefs();
+      await _migrateLocalCustomFriendsIfNeeded(prefs);
     } catch (_) {}
+
+    try {
+      final cloudFriends = await _databaseService.getCustomFriends(
+        forceRefresh: forceRefresh,
+      );
+      _customProfiles = List<ProfileModel>.from(cloudFriends);
+      _invalidateProfilesCache();
+      return;
+    } catch (e) {
+      _errorMessage = _mapError(e);
+    }
+
+    // Offline fallback: read any unmigrated local friends if cloud fetch failed.
+    if (prefs != null) {
+      try {
+        final scopedKey = _scopedPrefsKey('custom_friend_profiles');
+        final list =
+            prefs.getStringList(scopedKey) ??
+            prefs.getStringList('custom_friend_profiles') ??
+            const <String>[];
+        if (list.isNotEmpty) {
+          _customProfiles = list.map((item) {
+            final jsonMap = jsonDecode(item) as Map<String, dynamic>;
+            return ProfileModel.fromJson(jsonMap);
+          }).toList();
+          _invalidateProfilesCache();
+        }
+      } catch (_) {}
+    }
   }
 
   String _generateLocalUuid() {
@@ -293,17 +407,25 @@ class SplitViewModel extends ChangeNotifier {
     );
 
     _customProfiles.add(newProfile);
+    _invalidateProfilesCache();
     notifyListeners();
 
     try {
-      final prefs = await _getPrefs();
-      final encodedList = _customProfiles
-          .map((p) => jsonEncode(p.toJson()))
-          .toList();
-      await prefs.setStringList('custom_friend_profiles', encodedList);
-    } catch (_) {}
-
-    return newProfile;
+      final saved = await _databaseService.addCustomFriend(newProfile);
+      final idx = _customProfiles.indexWhere((p) => p.id == newProfile.id);
+      if (idx != -1) {
+        _customProfiles[idx] = saved;
+        _invalidateProfilesCache();
+        notifyListeners();
+      }
+      return saved;
+    } catch (e) {
+      _customProfiles.removeWhere((p) => p.id == newProfile.id);
+      _invalidateProfilesCache();
+      _errorMessage = _mapError(e);
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<bool> updateCustomProfile({
@@ -317,11 +439,13 @@ class SplitViewModel extends ChangeNotifier {
     if (index == -1) return false;
 
     final existing = _customProfiles[index];
+    final backupSplits = List<SplitExpenseModel>.from(_splitExpenses);
     _customProfiles[index] = ProfileModel(
       id: existing.id,
       email: existing.email,
       name: trimmedName,
     );
+    _invalidateProfilesCache();
 
     // Update cached split expense display names immediately.
     for (var i = 0; i < _splitExpenses.length; i++) {
@@ -336,27 +460,35 @@ class SplitViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final prefs = await _getPrefs();
-      final encodedList = _customProfiles
-          .map((p) => jsonEncode(p.toJson()))
-          .toList();
-      await prefs.setStringList('custom_friend_profiles', encodedList);
-    } catch (_) {}
-
-    return true;
+      await _databaseService.updateCustomFriend(id: id, name: trimmedName);
+      return true;
+    } catch (e) {
+      _customProfiles[index] = existing;
+      _splitExpenses = backupSplits;
+      _invalidateProfilesCache();
+      _errorMessage = _mapError(e);
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> deleteCustomProfile(String profileId) async {
-    _customProfiles.removeWhere((p) => p.id == profileId);
+    final index = _customProfiles.indexWhere((p) => p.id == profileId);
+    if (index == -1) return;
+
+    final backup = _customProfiles[index];
+    _customProfiles.removeAt(index);
+    _invalidateProfilesCache();
     notifyListeners();
 
     try {
-      final prefs = await _getPrefs();
-      final encodedList = _customProfiles
-          .map((p) => jsonEncode(p.toJson()))
-          .toList();
-      await prefs.setStringList('custom_friend_profiles', encodedList);
-    } catch (_) {}
+      await _databaseService.deleteCustomFriend(profileId);
+    } catch (e) {
+      _customProfiles.insert(index, backup);
+      _invalidateProfilesCache();
+      _errorMessage = _mapError(e);
+      notifyListeners();
+    }
   }
 
   Future<void> loadSplitExpenses({bool forceRefresh = false}) async {
@@ -759,38 +891,6 @@ class SplitViewModel extends ChangeNotifier {
     return double.parse(myShare.toStringAsFixed(2));
   }
 
-  /// Finds an underlying split expense matching a settlement expense transaction.
-  SplitExpenseModel? findMatchingSplitForSettlement(TransactionModel t) {
-    final uid = currentUserId;
-    if (uid == null) return null;
-
-    final desc = t.description?.trim().toLowerCase() ?? '';
-    final forIndex = desc.indexOf(' for ');
-    String targetDesc = '';
-    if (forIndex != -1) {
-      targetDesc = desc.substring(forIndex + 5).trim();
-    }
-
-    for (final s in _splitExpenses) {
-      if (s.borrowerId == uid) {
-        if (targetDesc.isNotEmpty &&
-            s.description.trim().toLowerCase() == targetDesc) {
-          return s;
-        }
-      }
-    }
-
-    if (targetDesc.isEmpty) {
-      for (final s in _splitExpenses) {
-        if (s.borrowerId == uid && (s.amount - t.amount).abs() < 0.05) {
-          return s;
-        }
-      }
-    }
-
-    return null;
-  }
-
   /// Returns synthetic transaction models for shared expenses where other users were the payer
   /// and the current user is the borrower, matching the given filter criteria.
   List<TransactionModel> getBorrowerSplitTransactions({
@@ -1024,6 +1124,52 @@ class SplitViewModel extends ChangeNotifier {
     }
   }
 
+  /// Batch-deletes multiple sister split expenses in a single round-trip and
+  /// removes the matching personal transaction when the user was the payer.
+  Future<void> deleteSplitExpenseGroup(
+    List<String> ids, {
+    TransactionViewModel? transactionVM,
+  }) async {
+    if (ids.isEmpty) return;
+    final idSet = ids.toSet();
+    final backupList = _splitExpenses
+        .where((s) => idSet.contains(s.id))
+        .toList();
+    if (backupList.isEmpty) return;
+
+    _splitExpenses.removeWhere((s) => idSet.contains(s.id));
+    notifyListeners();
+
+    try {
+      await _databaseService.deleteSplitExpenses(ids);
+
+      final uid = currentUserId;
+      final sample = backupList.first;
+      if (uid != null && sample.payerId == uid && transactionVM != null) {
+        final otherSplitsExist = _splitExpenses.any(
+          (s) =>
+              s.payerId == uid &&
+              s.description.toLowerCase() == sample.description.toLowerCase() &&
+              s.expenseDate.difference(sample.expenseDate).inMinutes.abs() < 5,
+        );
+        if (!otherSplitsExist) {
+          final matchingTx = transactionVM.findMatchingSplitTransaction(
+            description: sample.description,
+            expenseDate: sample.expenseDate,
+            totalAmount: sample.totalAmount,
+          );
+          if (matchingTx != null) {
+            await transactionVM.deleteTransaction(matchingTx.id);
+          }
+        }
+      }
+    } catch (e) {
+      _splitExpenses.insertAll(0, backupList);
+      _errorMessage = _mapError(e);
+      notifyListeners();
+    }
+  }
+
   Future<void> deleteSplitsForTransaction(TransactionModel transaction) async {
     final uid = currentUserId;
     if (uid == null) return;
@@ -1193,16 +1339,13 @@ class SplitViewModel extends ChangeNotifier {
 
       // Store record to allow targeted undo of only these settled expenses
       _lastSettlementByPartner[partnerId] = _LastSettlementRecord(
-        partnerId: partnerId,
         settledSplitIds: pendingSplitIds,
         createdTransactionId: createdTxId,
-        timestamp: DateTime.now(),
       );
       notifyListeners();
     } catch (e) {
       _errorMessage = _mapError(e);
       await loadSplitExpenses();
-      notifyListeners();
     }
   }
 
@@ -1245,14 +1388,17 @@ class SplitViewModel extends ChangeNotifier {
     } catch (e) {
       _errorMessage = _mapError(e);
       await loadSplitExpenses();
-      notifyListeners();
     }
   }
 
   Future<void> loadHiddenFriends() async {
     try {
       final prefs = await _getPrefs();
-      final list = prefs.getStringList('hidden_friend_ids') ?? [];
+      final key = _scopedPrefsKey('hidden_friend_ids');
+      final list =
+          prefs.getStringList(key) ??
+          prefs.getStringList('hidden_friend_ids') ??
+          [];
       _hiddenFriendIds = list.toSet();
       notifyListeners();
     } catch (_) {}
@@ -1268,7 +1414,10 @@ class SplitViewModel extends ChangeNotifier {
 
     try {
       final prefs = await _getPrefs();
-      await prefs.setStringList('hidden_friend_ids', _hiddenFriendIds.toList());
+      await prefs.setStringList(
+        _scopedPrefsKey('hidden_friend_ids'),
+        _hiddenFriendIds.toList(),
+      );
     } catch (_) {}
   }
 
@@ -1276,21 +1425,17 @@ class SplitViewModel extends ChangeNotifier {
     if (error is AppException) {
       return error.message;
     }
-    return 'Error: $error';
+    return 'Something went wrong. Please try again.';
   }
 }
 
 /// Internal helper model to track the most recent settlement for a partner to enable targeted undo.
 class _LastSettlementRecord {
-  final String partnerId;
   final List<String> settledSplitIds;
   final String? createdTransactionId;
-  final DateTime timestamp;
 
   _LastSettlementRecord({
-    required this.partnerId,
     required this.settledSplitIds,
     this.createdTransactionId,
-    required this.timestamp,
   });
 }

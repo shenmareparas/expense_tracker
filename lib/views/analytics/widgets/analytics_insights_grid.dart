@@ -7,6 +7,8 @@ import '../../../utils/currency_formatter.dart';
 
 /// 2x2 Financial Insights grid replacing developer jargon with actionable metrics.
 class AnalyticsInsightsGrid extends StatelessWidget {
+  static final DateFormat _shortDateFormat = DateFormat('MMM d');
+
   final String selectedType;
   final List<String> selectedCategoryFilters;
   final List<MapEntry<DateTime, double>> dailyData;
@@ -72,7 +74,9 @@ class AnalyticsInsightsGrid extends StatelessWidget {
         }
       }
       final methodTotal = upiTotal + cashTotal;
-      final upiPct = methodTotal > 0 ? ((upiTotal / methodTotal) * 100).round() : 0;
+      final upiPct = methodTotal > 0
+          ? ((upiTotal / methodTotal) * 100).round()
+          : 0;
       final cashPct = methodTotal > 0 ? 100 - upiPct : 0;
       fourthTitle = 'Payment Mix';
       fourthValue = 'UPI $upiPct%';
@@ -108,7 +112,8 @@ class AnalyticsInsightsGrid extends StatelessWidget {
                 averageDaily,
                 trimZeroDecimals: true,
               ),
-              subtitle: 'Across $positiveDays active ${positiveDays == 1 ? 'day' : 'days'}',
+              subtitle:
+                  'Across $positiveDays active ${positiveDays == 1 ? 'day' : 'days'}',
               icon: Icons.calendar_today_rounded,
               color: const Color(0xFF3B82F6),
             ),
@@ -121,7 +126,7 @@ class AnalyticsInsightsGrid extends StatelessWidget {
                     )
                   : '₹0',
               subtitle: highestDay != null && highestDay.value > 0
-                  ? DateFormat('MMM d').format(highestDay.key)
+                  ? _shortDateFormat.format(highestDay.key)
                   : 'No transactions',
               icon: Icons.bolt_rounded,
               color: semantics.warning,
@@ -226,10 +231,7 @@ class _InsightCard extends StatelessWidget {
                 ),
                 Text(
                   subtitle,
-                  style: TextStyle(
-                    color: semantics.mutedText,
-                    fontSize: 10,
-                  ),
+                  style: TextStyle(color: semantics.mutedText, fontSize: 10),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

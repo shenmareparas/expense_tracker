@@ -9,13 +9,13 @@ This document provides a high-level overview of the **Expense Tracker** Flutter 
 The Expense Tracker is a Flutter mobile application designed for personal finance tracking. It supports:
 
 - **Authentication**: Email/Password signup, login, password resetting (request link / 6-digit OTP code verification), and secure updates powered by Supabase Auth. Auth state persistence is handled via stream subscription in `AuthViewModel`.
-- **Transactions**: Full CRUD tracking of expenses and income, supporting payment methods (UPI or Cash), customizable date/time, category details, search (by amount or description), multi-filter support (transaction type with All/Income/Expense/Split, categories, payment method, date range), and inline math evaluation in the amount field (with interactive operator toolbar and live preview). Unpaid borrower split obligations appear directly in the feed styled distinctly with amber/orange split icons and a `[ You Owe ]` badge without minus signs so they are not mistaken for paid expenses, while payer split expenses display the split icon (`Icons.call_split_rounded`) in red like other paid expenses.
+- **Transactions**: Full CRUD tracking of expenses and income, supporting payment methods (UPI or Cash), customizable date/time, category details, search (by amount or description), multi-filter support (transaction type with All/Income/Expense/Split, categories, payment method, date range), and inline math evaluation in the amount field (with interactive operator toolbar and live preview). Unpaid borrower split obligations appear directly in the feed styled distinctly with amber/orange split icons and a `[ You Owe ]` badge without minus signs so they are not mistaken for paid expenses, while payer split expenses display the split icon (`Icons.call_split_rounded`) in red like other paid expenses. Swipe gestures use `RoundedDismissible` with drag-progress icon animations and threshold haptic feedback: swipe left to delete (with confirmation dialog), swipe right on regular transactions to duplicate for today (with confirmation dialog and `UNDO` snackbar), and swipe right on borrower splits / friend detail split tiles to toggle settled/pending (with confirmation dialog).
 - **Split Expenses**:
   - **Overall Balance Hero Card**: Features an adaptive brand gradient harmonized with the theme's active primary color (`Color.alphaBlend` over deep obsidian in dark mode, primary indigo in light mode), rolling amount counter animation (`TweenAnimationBuilder`), dynamic visual split balance ratio bar (green vs red proportion segments), and frosted breakdown sub-cards for "You are owed" and "You owe".
   - User-wise grouped Friends list with balance indicators ("owes you ₹X", "you owe ₹Y", "settled up"). People with split expenses (prioritizing active unsettled balances and most recent split activity) are ordered above people without split expenses via `SplitViewModel.orderedPartnerProfiles`, both on `SplitPage` and in `AddSplitPage`'s partner picker.
   - Dedicated Friend Detail Page (`UserSplitDetailPage`) showing shared expense timeline, net friend balance, unified Settle Up confirmation modal, custom friend rename and deletion, and pull-to-refresh.
   - Settle Up functionality for both lenders and debtors, automatically recording settlement transactions in personal ledger.
-  - Add, rename (`SplitViewModel.updateCustomProfile`), and delete custom (unregistered) friends stored locally via `SharedPreferences` (`custom_friend_profiles`), which seamlessly participate in all split operations without foreign key conflicts.
+  - Add, rename (`SplitViewModel.updateCustomProfile`), and delete custom (unregistered) friends stored in Supabase (`public.custom_friends`, per-user RLS), with automatic one-time migration from legacy local `SharedPreferences` keys (`custom_friend_profiles` / `custom_friend_profiles_<uid>`) on app update.
   - Hide / Unhide friend option with `SharedPreferences` persistence and low-profile expand/collapse toggle at the bottom of the split list.
   - Excludes hidden friends from the `AddSplitPage` partner selection.
   - Interactive multi-select friend picker bottom sheet with search, checkmark indicators, and batch toggles.
@@ -83,68 +83,71 @@ lib/
 │   └── transaction.dart # TransactionModel: full financial record with copyWith
 ├── services/    # Singleton data/auth services -- only layer touching Supabase SDK
 │   ├── auth_service.dart # AuthService: sign in/up/out, OTP, retry with exponential back-off
-│   ├── database_service.dart # DatabaseService: TTL cache, Completer dedup, all PostgREST ops
-│   └── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, table formatting, viewing, sharing & saving
+│   ├── database_service.dart # DatabaseService: bounded LRU tx cache, TTL caches, Completer dedup, all PostgREST ops
+│   └── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, PdfViewResult, viewing, sharing & saving
 ├── viewmodels/  # ChangeNotifier state machines -- all business logic lives here
 │   ├── auth_viewmodel.dart # Auth state, loading/error flags, recovery mode, currentUserName/currentUserEmail
-│   ├── category_viewmodel.dart # Category CRUD, drag reorder, seeding, computed name lists
-│   ├── split_viewmodel.dart # Feed, net balances, settle up, hidden friends; currentUserDisplayName/currentUserEmail via AuthService
-│   ├── theme_viewmodel.dart # Theme mode, dynamic color, haptics, analytics tab defaults/order (SharedPreferences)
-│   └── transaction_viewmodel.dart # Transaction feed, filters, category/desc/amount search, analytics snapshot, optimistic ops, PDF export
+│   ├── category_viewmodel.dart # Category CRUD, drag reorder, seeding, computed name lists, reset()
+│   ├── split_viewmodel.dart # Feed, cached profiles/balances, stateVersion, settle up, batch group delete, scoped hidden/custom friends, reset()
+│   ├── theme_viewmodel.dart # Theme mode, dynamic color, haptics (syncs AppHaptics.enabled), analytics tab defaults/order (SharedPreferences)
+│   └── transaction_viewmodel.dart # Transaction feed, filters, search, duplicateTransactionForToday, analytics snapshot, stateVersion, PDF export, reset()
 ├── views/       # UI screens -- consume ViewModels only, no direct SDK access
 │   ├── analytics/
-│   │   ├── analytics_page.dart # Memoized Analytics coordinator & period selector
+│   │   ├── analytics_page.dart # Memoized Analytics coordinator, isActive lazy loading, period selector
 │   │   └── widgets/
 │   │       ├── analytics_category_breakdown.dart # Category breakdown list with mapped icons & clear filter
-│   │       ├── analytics_charts.dart # AnalyticsPieChart (Total + legend) & AnalyticsBarChart (nice Y-axis intervals)
+│   │       ├── analytics_charts.dart # AnalyticsPieChart (Total + legend) & AnalyticsBarChart (hoisted DateFormats, nice Y-axis intervals)
 │   │       ├── analytics_hero_card.dart # Expressive hero card with customizable tabs
 │   │       └── analytics_insights_grid.dart # Daily avg, highest day, top category, savings rate / payment mix
 │   ├── auth/
-│   │   ├── auth_gate.dart   # Routes to LoginPage / HomePage / UpdatePasswordPage
+│   │   ├── auth_gate.dart   # Routes to LoginPage / HomePage / UpdatePasswordPage; resets ViewModels on sign-out
 │   │   ├── forgot_password_page.dart # Two-step OTP recovery flow with inline validation
 │   │   ├── login_page.dart  # Login + signup form with AutofillGroup & inline validation
 │   │   ├── update_password_page.dart # Post-recovery password update
 │   │   └── widgets/
 │   │       └── auth_card_shell.dart # Shared responsive M3 Expressive auth shell
 │   ├── home/
-│   │   ├── home_page.dart   # Persistent IndexedStack shell, search, quick PDF export, labeled FAB
+│   │   ├── home_page.dart   # Persistent IndexedStack shell, centralized initial loading, search, labeled FAB
 │   │   └── widgets/
 │   │       ├── active_filter_chips.dart # Dismissible active filter chips strip
-│   │       ├── export_pdf_bottom_sheet.dart # PDF Statement export filter sheet & top status toasts
+│   │       ├── export_pdf_bottom_sheet.dart # PDF Statement export filter sheet (includes borrower splits) & TopToastWidget feedback
 │   │       ├── filter_bottom_sheet.dart # Keyboard-safe filter modal (pinned header/footer)
-│   │       ├── home_summary_card.dart # Compact live cashflow hero card + pending split shortcut
-│   │       ├── transaction_list.dart # Date-grouped feed with daily subtotals & memoized merge
-│   │       └── transaction_tile.dart # Category icon row card with cleaned split title & micro-badges
+│   │       ├── transaction_list.dart # Date-grouped feed, stateVersion memoization, RoundedDismissible actions
+│   │       └── transaction_tile.dart # Category icon row card with optional margin, cleaned split title & micro-badges
 │   ├── settings/
 │   │   ├── manage_categories_page.dart # Add/edit/delete/reorder categories with mapped icons
 │   │   └── settings_page.dart   # Profile header card, 1-tap theme SegmentedButton, preferences, export, sign out
 │   ├── split/
-│   │   ├── add_split_page.dart # 6 split modes, prefill handoff from AddTransactionPage, sticky CTA
+│   │   ├── add_split_page.dart # 6 split modes (via SplitCalculator), prefill handoff from AddTransactionPage, sticky CTA
 │   │   ├── split_page.dart   # Friends overview, interactive balance filter cards, search, Active/Settled groups
-│   │   ├── user_split_detail_page.dart # Per-friend timeline, All/Pending/Settled filters, Settle Up
+│   │   ├── user_split_detail_page.dart # Per-friend timeline, All/Pending/Settled filters, Settle Up, swipe actions
 │   │   └── widgets/
-│   │       ├── split_options_sheet.dart # Extracted keyboard-safe 6-mode split options sheet
+│   │       ├── split_options_sheet.dart # Extracted keyboard-safe 6-mode split options sheet (via SplitCalculator)
 │   │       ├── split_partner_picker_sheet.dart # Extracted multi-select friend picker sheet
 │   │       ├── split_payer_picker_sheet.dart # Extracted Choose Payer modal bottom sheet
 │   │       └── split_summary_card.dart # Interactive sentence card + live net impact summary
 │   └── transaction/
 │       └── add_transaction_page.dart # Hero ₹ amount header, CategoryChipPicker, QuickDateTimeRow, split handoff
 ├── widgets/
-│   ├── app_dropdown.dart    # AppDropdown<T> and AppDropdownButton<T> styled wrappers
+│   ├── app_dialog.dart    # Shared AppDialogShell, AppDialogButtons, appDialogInputDecoration, showAppTextInputDialog
+│   ├── app_dropdown.dart    # AppDropdownButton<T> styled wrapper
 │   ├── category_chip_picker.dart # Horizontal icon category chip strip + More sheet
 │   ├── confirm_dialog.dart  # Shared showAppConfirmDialog modal
 │   ├── empty_state_view.dart # Shared EmptyStateView with icon halo & optional CTA
 │   ├── math_operations_bar.dart # Interactive math toolbar (+, −, ×, ÷, C) + live calculation preview pill
 │   ├── quick_date_time_row.dart # Today / Yesterday / Pick date + time pills
-│   └── summary_hero_card.dart # Shared adaptive gradient hero container
+│   ├── rounded_dismissible.dart # Rounded bidirectional swipe wrapper with drag-progress icon animations & haptics
+│   ├── summary_hero_card.dart # Shared adaptive gradient hero container
+│   └── top_toast.dart       # Reusable animated top overlay toast banner
 └── utils/
     ├── avatar_colors.dart   # Deterministic M3-harmonized avatar tint pairs
     ├── category_icons.dart  # Category-to-icon and accent color mapping
     ├── currency_formatter.dart # Indian numbering (en_IN), compact units (k/L/Cr), nice chart axis intervals
-    ├── date_formatter.dart # DateFormatter: relative dates (Today/Yesterday) + time
+    ├── date_formatter.dart # DateFormatter: relative dates (Today/Yesterday)
     ├── exceptions.dart   # Typed exception hierarchy: AppException -> Data/Auth/Network/Unauth
-    ├── haptics.dart      # AppHaptics: conditional haptic helpers via ThemeViewModel
-    └── math_evaluator.dart # Pure Dart arithmetic evaluator supporting operators, precedence & formatting
+    ├── haptics.dart      # AppHaptics: conditional haptic helpers decoupled via static enabled flag
+    ├── math_evaluator.dart # Pure Dart arithmetic evaluator supporting operators, precedence & formatting
+    └── split_calculator.dart # Pure Dart calculator for equal, exact, percentage, and share distributions
 ```
 
 ---
@@ -157,12 +160,12 @@ lib/
 | Authentication | Supabase Auth (stream-based session detection in `AuthViewModel`) |
 | State Management | `Provider` package (`ChangeNotifier` + `Consumer<T>`) |
 | Local Persistence | `SharedPreferences` (settings, analytics tab order, hidden friend IDs, custom friend profiles) |
-| In-Memory Caching | Differentiated TTL cache in `DatabaseService`: transactions & splits 2min, profiles 10min, categories 15min |
+| In-Memory Caching | Differentiated TTL cache + bounded LRU (5 filter keys) for transactions in `DatabaseService`: transactions & splits 2min, profiles 10min, categories 15min; `forceRefresh: true` writes back |
 | Batch API | `updateSplitExpenseStatusBatch` and `deleteSplitExpenses` replace N sequential calls with a single `inFilter` query |
 | Connectivity Guard | `connectivity_plus` + `ConnectivityChecker` -- pre-flight check in `_executeMutation()` for all write ops |
-| Concurrency Guard | `Completer`-based deduplication for concurrent transaction, split, and profile fetches |
+| Concurrency Guard | `Completer`-based deduplication for concurrent transaction, category, split, and profile fetches |
 | Android Build Optimization | R8 full-mode shrinking, obfuscation, resource shrinking, and custom ProGuard rules |
-| Font Loading | Local Inter font in `google_fonts/` (runtime fetching disabled) |
+| Font Loading | Bundled local Roboto font (`assets/fonts/Roboto-Regular.ttf`) |
 | Charts | `fl_chart` package (pie charts + bar charts in `AnalyticsPage`) |
 | UI Component Library | `material_ui: ^1.11.1` (official decoupled Material UI) |
 | MVVM Compliance | 100% -- zero `supabase_flutter` imports in Views or ViewModels; zero service imports in Views |

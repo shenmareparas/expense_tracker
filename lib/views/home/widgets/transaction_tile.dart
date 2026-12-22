@@ -14,12 +14,14 @@ class TransactionTile extends StatelessWidget {
   final TransactionModel transaction;
   final SplitExpenseModel? borrowerSplit;
   final VoidCallback onTap;
+  final EdgeInsetsGeometry margin;
 
   const TransactionTile({
     super.key,
     required this.transaction,
     this.borrowerSplit,
     required this.onTap,
+    this.margin = const EdgeInsets.symmetric(vertical: 4),
   });
 
   static final DateFormat _timeFormat = DateFormat.jm();
@@ -120,7 +122,7 @@ class TransactionTile extends StatelessWidget {
 
     return Card(
       elevation: 0,
-      margin: const EdgeInsets.symmetric(vertical: 4),
+      margin: margin,
       clipBehavior: Clip.antiAlias,
       color: theme.colorScheme.surface,
       shape: RoundedRectangleBorder(

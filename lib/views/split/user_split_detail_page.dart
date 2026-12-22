@@ -11,8 +11,10 @@ import '../../utils/date_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/empty_state_view.dart';
+import '../../widgets/rounded_dismissible.dart';
 import 'add_split_page.dart';
 
 enum _SplitStatusFilter { all, pending, settled }
@@ -178,6 +180,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                 // Partner Header Summary Card
                 Card(
                   elevation: 0,
+                  margin: EdgeInsets.zero,
                   clipBehavior: Clip.antiAlias,
                   shape: RoundedRectangleBorder(
                     borderRadius: AppRadii.xlBorder,
@@ -332,16 +335,18 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                                                   Provider.of<
                                                     TransactionViewModel
                                                   >(context, listen: false);
-                                              final confirm = await showAppConfirmDialog(
-                                                context: context,
-                                                title:
-                                                    'Settle Up with ${currentPartner.displayName}',
-                                                message:
-                                                    'Record a settlement of ${CurrencyFormatter.format(netBalance.abs())} with ${currentPartner.displayName}? All pending splits will be marked settled.',
-                                                icon: Icons.payments_rounded,
-                                                confirmLabel: 'Settle Up',
-                                                solidConfirm: true,
-                                              );
+                                              final confirm =
+                                                  await showAppConfirmDialog(
+                                                    context: context,
+                                                    title:
+                                                        'Settle Up with ${currentPartner.displayName}',
+                                                    message:
+                                                        'Record a settlement of ${CurrencyFormatter.format(netBalance.abs())} with ${currentPartner.displayName}? All pending splits will be marked settled.',
+                                                    icon:
+                                                        Icons.payments_rounded,
+                                                    confirmLabel: 'Settle Up',
+                                                    solidConfirm: true,
+                                                  );
                                               if (confirm && context.mounted) {
                                                 await splitVM
                                                     .settleUpWithPartner(
@@ -537,24 +542,49 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
     final isSettled = split.status == 'settled';
     final visual = CategoryIcons.forCategory(split.category);
 
-    return Dismissible(
-      key: Key(split.id),
-      background: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: semantics.expense,
-          borderRadius: AppRadii.lgBorder,
-        ),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_rounded, color: Colors.white),
-      ),
-      direction: DismissDirection.endToStart,
+    return RoundedDismissible(
+      key: Key('rd_${split.id}'),
+      itemKey: Key(split.id),
+      backgroundColor: semantics.expense,
+      startToEndBackgroundColor: isSettled
+          ? semantics.warning
+          : semantics.income,
+      startToEndIcon: isSettled
+          ? Icons.undo_rounded
+          : Icons.check_circle_outline_rounded,
+      onSwipeRight: () async {
+        final confirm = await showAppConfirmDialog(
+          context: context,
+          title: isSettled ? 'Mark as Pending?' : 'Mark as Settled?',
+          message: isSettled
+              ? 'Revert "${split.description}" back to pending?'
+              : 'Mark "${split.description}" as settled?',
+          icon: isSettled
+              ? Icons.undo_rounded
+              : Icons.check_circle_outline_rounded,
+          accentColor: isSettled ? semantics.warning : semantics.income,
+          confirmLabel: isSettled ? 'Mark Pending' : 'Mark Settled',
+        );
+        if (!confirm || !context.mounted) return;
+        final txVM = context.read<TransactionViewModel>();
+        await splitVM.toggleSettled(split, transactionVM: txVM);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isSettled
+                    ? 'Marked "${split.description}" as pending'
+                    : 'Marked "${split.description}" as settled',
+              ),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      },
       confirmDismiss: (_) => showAppConfirmDialog(
         context: context,
         title: 'Delete Split Expense',
-        message:
-            'Are you sure you want to delete this split expense? This action cannot be undone.',
+        message: 'Are you sure you want to delete this split expense? This action cannot be undone.',
         icon: Icons.delete_forever_rounded,
         confirmLabel: 'Delete',
         isDestructive: true,
@@ -568,7 +598,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
       },
       child: Card(
         elevation: 0,
-        margin: const EdgeInsets.symmetric(vertical: 4),
+        margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         color: theme.colorScheme.surface,
         shape: RoundedRectangleBorder(
@@ -734,97 +764,32 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
     );
   }
 
-  void _showEditFriendDialog(
+  Future<void> _showEditFriendDialog(
     BuildContext context,
     SplitViewModel splitVM,
     ProfileModel partner,
-  ) {
+  ) async {
     AppHaptics.selectionClick(context);
-    final nameController = TextEditingController(text: partner.displayName);
-    final formKey = GlobalKey<FormState>();
-
-    showDialog<void>(
+    final newName = await showAppTextInputDialog(
       context: context,
-      builder: (dialogCtx) {
-        final theme = Theme.of(dialogCtx);
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
-          icon: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.edit_rounded,
-              color: theme.colorScheme.primary,
-              size: 28,
-            ),
-          ),
-          title: Text(
-            'Edit Friend Name',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Form(
-            key: formKey,
-            child: TextFormField(
-              controller: nameController,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                labelText: 'Friend Name',
-                hintText: 'e.g. Rohan Verma',
-                prefixIcon: const Icon(Icons.person_outline_rounded),
-                filled: true,
-                fillColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
-                border: OutlineInputBorder(
-                  borderRadius: AppRadii.mdBorder,
-                  borderSide: BorderSide.none,
-                ),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Please enter a name';
-                }
-                return null;
-              },
-            ),
-          ),
-          actionsAlignment: MainAxisAlignment.spaceEvenly,
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (formKey.currentState?.validate() ?? false) {
-                  AppHaptics.mediumImpact(context);
-                  final newName = nameController.text.trim();
-                  await splitVM.updateCustomProfile(
-                    id: partner.id,
-                    name: newName,
-                  );
-                  if (dialogCtx.mounted) {
-                    Navigator.pop(dialogCtx);
-                  }
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Friend renamed to $newName'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  }
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      icon: Icons.edit_rounded,
+      title: 'Edit Friend Name',
+      labelText: 'Friend Name',
+      hintText: 'e.g. Rohan Verma',
+      prefixIcon: Icons.person_outline_rounded,
+      confirmLabel: 'Save',
+      initialValue: partner.displayName,
+      emptyErrorText: 'Please enter a name',
     );
+    if (newName == null) return;
+    await splitVM.updateCustomProfile(id: partner.id, name: newName);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Friend renamed to $newName'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 }

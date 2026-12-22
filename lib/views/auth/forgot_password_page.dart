@@ -45,9 +45,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         ),
       );
     } else if (authViewModel.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(authViewModel.errorMessage!)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(authViewModel.errorMessage!)));
     }
   }
 
@@ -71,9 +70,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       );
       Navigator.of(context).pop();
     } else if (authViewModel.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(authViewModel.errorMessage!)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(authViewModel.errorMessage!)));
     }
   }
 

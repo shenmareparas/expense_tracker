@@ -9,6 +9,7 @@ import '../../viewmodels/category_viewmodel.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/theme_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/app_dropdown.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../home/widgets/export_pdf_bottom_sheet.dart';
@@ -161,7 +162,12 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
             if (theme.platform != TargetPlatform.iOS) ...[
-              Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+              Divider(
+                height: 1,
+                indent: 16,
+                endIndent: 16,
+                color: semantics.cardBorder,
+              ),
               ListTile(
                 leading: Icon(
                   Icons.color_lens_outlined,
@@ -217,7 +223,12 @@ class SettingsPage extends StatelessWidget {
                 );
               },
             ),
-            Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: semantics.cardBorder,
+            ),
             ListTile(
               leading: Icon(
                 Icons.vibration_rounded,
@@ -284,7 +295,12 @@ class SettingsPage extends StatelessWidget {
                 },
               ),
             ),
-            Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: semantics.cardBorder,
+            ),
             ListTile(
               leading: Icon(
                 Icons.reorder_rounded,
@@ -326,7 +342,12 @@ class SettingsPage extends StatelessWidget {
                 showExportPdfBottomSheet(context);
               },
             ),
-            Divider(height: 1, indent: 16, endIndent: 16, color: semantics.cardBorder),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: semantics.cardBorder,
+            ),
             ListTile(
               leading: Icon(
                 Icons.sync_rounded,
@@ -497,35 +518,14 @@ class SettingsPage extends StatelessWidget {
               'income': semantics.income,
             };
 
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
-              icon: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.reorder_rounded,
-                  color: theme.colorScheme.primary,
-                  size: 28,
-                ),
-              ),
-              title: Text(
-                'Customize Tab Order',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
+            return AppDialogShell(
+              icon: Icons.reorder_rounded,
+              title: 'Customize Tab Order',
               content: SizedBox(
-                width: double.maxFinite,
                 height: 230,
                 child: ReorderableListView(
-                  // ignore: deprecated_member_use
-                  onReorder: (int oldIndex, int newIndex) {
+                  onReorderItem: (int oldIndex, int newIndex) {
                     setState(() {
-                      if (oldIndex < newIndex) newIndex -= 1;
                       final item = localOrder.removeAt(oldIndex);
                       localOrder.insert(newIndex, item);
                     });
@@ -574,26 +574,13 @@ class SettingsPage extends StatelessWidget {
                   }).toList(),
                 ),
               ),
-              actionsAlignment: MainAxisAlignment.center,
               actions: [
-                FilledButton(
-                  onPressed: () {
+                AppDialogButtons(
+                  confirmLabel: 'Done',
+                  onConfirm: () {
                     AppHaptics.selectionClick(dialogCtx);
                     Navigator.pop(dialogCtx);
                   },
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadii.mdBorder,
-                    ),
-                  ),
-                  child: const Text(
-                    'Done',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
                 ),
               ],
             );

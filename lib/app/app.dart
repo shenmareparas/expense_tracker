@@ -92,6 +92,9 @@ class MyApp extends StatelessWidget {
                 ),
                 dialogTheme: DialogThemeData(
                   backgroundColor: lightColorScheme.surface,
+                  insetPadding: AppDialogTokens.insetPadding,
+                  actionsPadding: AppDialogTokens.actionsPadding,
+                  constraints: AppDialogTokens.constraints,
                   shape: RoundedRectangleBorder(
                     borderRadius: AppRadii.heroBorder,
                   ),
@@ -146,6 +149,9 @@ class MyApp extends StatelessWidget {
                 ),
                 dialogTheme: DialogThemeData(
                   backgroundColor: const Color(0xFF121216),
+                  insetPadding: AppDialogTokens.insetPadding,
+                  actionsPadding: AppDialogTokens.actionsPadding,
+                  constraints: AppDialogTokens.constraints,
                   shape: RoundedRectangleBorder(
                     borderRadius: AppRadii.heroBorder,
                     side: BorderSide(

@@ -8,6 +8,10 @@ class _Token {
 }
 
 class MathEvaluator {
+  static final RegExp _trailingZerosRegex = RegExp(r'0+$');
+  static final RegExp _trailingDotRegex = RegExp(r'\.$');
+  static final RegExp _digitOrDotRegex = RegExp(r'[0-9.]');
+
   /// Evaluates an arithmetic expression string (e.g., "50 + 20 - 5 * 2").
   /// Returns `null` if the expression is invalid, empty, or divides by zero.
   static double? evaluate(String expression) {
@@ -25,7 +29,9 @@ class MathEvaluator {
     }
     String str = value.toStringAsFixed(2);
     if (str.contains('.')) {
-      str = str.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
+      str = str
+          .replaceAll(_trailingZerosRegex, '')
+          .replaceAll(_trailingDotRegex, '');
     }
     return str;
   }
@@ -65,11 +71,11 @@ class MathEvaluator {
       } else if (char == ')') {
         tokens.add(_Token(_TokenType.closeParen));
         i++;
-      } else if (RegExp(r'[0-9.]').hasMatch(char)) {
+      } else if (_digitOrDotRegex.hasMatch(char)) {
         int start = i;
         int dotCount = 0;
         while (i < sanitized.length &&
-            RegExp(r'[0-9.]').hasMatch(sanitized[i])) {
+            _digitOrDotRegex.hasMatch(sanitized[i])) {
           if (sanitized[i] == '.') dotCount++;
           if (dotCount > 1) return null;
           i++;

@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../viewmodels/category_viewmodel.dart';
+import '../../../viewmodels/split_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
+import '../../../widgets/top_toast.dart';
 
 /// Bottom sheet dialog allowing users to configure filters and export transactions to PDF.
 void showExportPdfBottomSheet(BuildContext context) {
@@ -28,6 +30,9 @@ class _ExportPdfSheet extends StatefulWidget {
 }
 
 class _ExportPdfSheetState extends State<_ExportPdfSheet> {
+  static final DateFormat _fileDateFormat = DateFormat('yyyyMMdd_HHmmss');
+  static final DateFormat _shortDateFormat = DateFormat('d MMM');
+
   // Filters
   String _datePreset = 'This Month'; // 'All Time', 'This Month', 'Last Month', 'This Year', 'Custom'
   DateTime? _startDate;
@@ -96,7 +101,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
       },
     );
 
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _datePreset = 'Custom';
         _startDate = DateTime(
@@ -122,6 +127,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
 
   Future<void> _handleExport(String action) async {
     final txVm = Provider.of<TransactionViewModel>(context, listen: false);
+    final splitVm = Provider.of<SplitViewModel>(context, listen: false);
 
     setState(() {
       _isGenerating = true;
@@ -133,7 +139,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
           ? 'Transaction Statement'
           : 'Statement - $_datePreset';
       final fileName =
-          'ExpenseTracker_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.pdf';
+          'ExpenseTracker_${_fileDateFormat.format(DateTime.now())}.pdf';
 
       Rect? origin;
       if (action == 'share') {
@@ -148,18 +154,29 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
         AppHaptics.vibrate(context);
       }
 
+      final catList = _selectedCategories.isEmpty
+          ? null
+          : _selectedCategories.toList();
+      final borrowerSplits = splitVm.getBorrowerSplitTransactions(
+        type: _selectedType,
+        categories: catList,
+        paymentMethod: _selectedPaymentMethod,
+        startDate: _startDate,
+        endDate: _endDate,
+        existingTransactions: txVm.transactions,
+      );
+
       final outcome = await txVm.exportTransactionsPdf(
         action: action,
         title: title,
         fileName: fileName,
         type: _selectedType,
-        categories: _selectedCategories.isEmpty
-            ? null
-            : _selectedCategories.toList(),
+        categories: catList,
         paymentMethod: _selectedPaymentMethod,
         startDate: _startDate,
         endDate: _endDate,
         sharePositionOrigin: origin,
+        extraBorrowerSplits: borrowerSplits,
       );
 
       if (!mounted) return;
@@ -206,11 +223,11 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
           duration: const Duration(seconds: 4),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         _showStatusToast(
           context,
-          message: 'Failed to export PDF: $e',
+          message: 'Failed to export PDF. Please try again.',
           icon: Icons.error_outline_rounded,
           isError: true,
         );
@@ -229,15 +246,28 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final txVm = Provider.of<TransactionViewModel>(context);
-    final catVm = Provider.of<CategoryViewModel>(context);
+    final txVm = context.watch<TransactionViewModel>();
+    final splitVm = context.watch<SplitViewModel>();
+    final catVm = context.watch<CategoryViewModel>();
 
+    final catList = _selectedCategories.isEmpty
+        ? null
+        : _selectedCategories.toList();
+    final borrowerSplits = splitVm.getBorrowerSplitTransactions(
+      type: _selectedType,
+      categories: catList,
+      paymentMethod: _selectedPaymentMethod,
+      startDate: _startDate,
+      endDate: _endDate,
+      existingTransactions: txVm.transactions,
+    );
     final matchingTransactions = txVm.filterTransactionsInMemory(
       type: _selectedType,
       categories: _selectedCategories,
       paymentMethod: _selectedPaymentMethod,
       startDate: _startDate,
       endDate: _endDate,
+      extraBorrowerSplits: borrowerSplits,
     );
     double matchingTotal = 0;
     for (final tx in matchingTransactions) {
@@ -405,7 +435,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
                               _datePreset == 'Custom' &&
                                       _startDate != null &&
                                       _endDate != null
-                                  ? '${DateFormat('d MMM').format(_startDate!)} - ${DateFormat('d MMM').format(_endDate!)}'
+                                  ? '${_shortDateFormat.format(_startDate!)} - ${_shortDateFormat.format(_endDate!)}'
                                   : 'Custom Range...',
                             ),
                             side: _datePreset == 'Custom'
@@ -682,7 +712,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
 
     late final OverlayEntry entry;
     entry = OverlayEntry(
-      builder: (ctx) => _TopToastWidget(
+      builder: (ctx) => TopToastWidget(
         topOffset: topOffset,
         message: message,
         icon: icon,
@@ -715,133 +745,5 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
     _activeToastEntry?.remove();
     _activeToastEntry = null;
     super.dispose();
-  }
-}
-
-class _TopToastWidget extends StatefulWidget {
-  final double topOffset;
-  final String message;
-  final IconData icon;
-  final bool isError;
-  final bool isDark;
-  final VoidCallback onDismiss;
-
-  const _TopToastWidget({
-    required this.topOffset,
-    required this.message,
-    required this.icon,
-    required this.isError,
-    required this.isDark,
-    required this.onDismiss,
-  });
-
-  @override
-  State<_TopToastWidget> createState() => _TopToastWidgetState();
-}
-
-class _TopToastWidgetState extends State<_TopToastWidget>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _fadeAnimation;
-  late final Animation<Offset> _slideAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
-    );
-    _fadeAnimation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, -0.4),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final borderColor = widget.isError
-        ? const Color(0xFFEF4444).withValues(alpha: 0.5)
-        : const Color(0xFF10B981).withValues(alpha: 0.5);
-
-    final bgColor = widget.isError
-        ? (widget.isDark ? const Color(0xFF2A1515) : const Color(0xFFFEF2F2))
-        : (widget.isDark ? const Color(0xFF1E2038) : const Color(0xFFF0FDF4));
-
-    final accentColor = widget.isError
-        ? const Color(0xFFEF4444)
-        : const Color(0xFF10B981);
-
-    return Positioned(
-      top: widget.topOffset,
-      left: 16,
-      right: 16,
-      child: Material(
-        type: MaterialType.transparency,
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: SlideTransition(
-            position: _slideAnimation,
-            child: GestureDetector(
-              onTap: widget.onDismiss,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderColor, width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.18),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(widget.icon, size: 18, color: accentColor),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        widget.message,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: widget.isDark
-                              ? Colors.white
-                              : const Color(0xFF111827),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

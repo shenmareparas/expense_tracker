@@ -7,6 +7,7 @@ import '../../utils/avatar_colors.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../viewmodels/split_viewmodel.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/summary_hero_card.dart';
 import 'user_split_detail_page.dart';
@@ -35,10 +36,14 @@ class _SplitPageState extends State<SplitPage> {
     super.initState();
     _scrollController = widget.scrollController ?? ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final splitVM = Provider.of<SplitViewModel>(context, listen: false);
-      splitVM.loadSplitExpenses();
-      splitVM.loadProfiles();
-      splitVM.loadHiddenFriends();
+      if (splitVM.splitExpenses.isEmpty) {
+        splitVM.loadSplitExpenses();
+      }
+      if (splitVM.profiles.isEmpty) {
+        splitVM.loadProfiles();
+      }
     });
   }
 
@@ -96,24 +101,25 @@ class _SplitPageState extends State<SplitPage> {
         final visiblePartners = allVisible
             .where((p) => _matchesFilter(p, splitVM))
             .toList();
-        final activePartners = visiblePartners
-            .where((p) => splitVM.getPartnerBalance(p.id).net.abs() > 0.005)
-            .toList()
-          ..sort((a, b) {
-            final balA = splitVM.getPartnerBalance(a.id);
-            final balB = splitVM.getPartnerBalance(b.id);
-            final netCmp = balB.net.compareTo(balA.net);
-            if (netCmp != 0) return netCmp;
-            final dateA = balA.latestExpenseDate;
-            final dateB = balB.latestExpenseDate;
-            if (dateA != null && dateB != null) {
-              final dateCmp = dateB.compareTo(dateA);
-              if (dateCmp != 0) return dateCmp;
-            }
-            return a.displayName.toLowerCase().compareTo(
-              b.displayName.toLowerCase(),
-            );
-          });
+        final activePartners =
+            visiblePartners
+                .where((p) => splitVM.getPartnerBalance(p.id).net.abs() > 0.005)
+                .toList()
+              ..sort((a, b) {
+                final balA = splitVM.getPartnerBalance(a.id);
+                final balB = splitVM.getPartnerBalance(b.id);
+                final netCmp = balB.net.compareTo(balA.net);
+                if (netCmp != 0) return netCmp;
+                final dateA = balA.latestExpenseDate;
+                final dateB = balB.latestExpenseDate;
+                if (dateA != null && dateB != null) {
+                  final dateCmp = dateB.compareTo(dateA);
+                  if (dateCmp != 0) return dateCmp;
+                }
+                return a.displayName.toLowerCase().compareTo(
+                  b.displayName.toLowerCase(),
+                );
+              });
         final settledPartners = visiblePartners
             .where((p) => splitVM.getPartnerBalance(p.id).net.abs() <= 0.005)
             .toList();
@@ -236,8 +242,7 @@ class _SplitPageState extends State<SplitPage> {
                 EmptyStateView(
                   icon: Icons.group_add_outlined,
                   title: 'No friends yet',
-                  subtitle:
-                      'Add friends to split dinners, trips, and everyday bills — even if they aren\'t on the app.',
+                  subtitle: 'Add friends to split dinners, trips, and everyday bills — even if they aren\'t on the app.',
                   actionLabel: 'Add Friend',
                   actionIcon: Icons.person_add_rounded,
                   onAction: () => _showAddFriendDialog(context, splitVM),
@@ -613,103 +618,31 @@ class _SplitPageState extends State<SplitPage> {
     );
   }
 
-  void _showAddFriendDialog(BuildContext context, SplitViewModel splitVM) {
+  Future<void> _showAddFriendDialog(
+    BuildContext context,
+    SplitViewModel splitVM,
+  ) async {
     AppHaptics.selectionClick(context);
-    final nameController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    showDialog<void>(
+    final name = await showAppTextInputDialog(
       context: context,
-      builder: (dialogCtx) {
-        final theme = Theme.of(dialogCtx);
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: AppRadii.heroBorder),
-          icon: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.person_add_rounded,
-              color: theme.colorScheme.primary,
-              size: 28,
-            ),
-          ),
-          title: Text(
-            'Add Friend',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Add someone to split expenses with, even if they are not on the app.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: nameController,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    labelText: 'Friend Name',
-                    hintText: 'e.g. Rohan Verma',
-                    prefixIcon: const Icon(Icons.person_outline_rounded),
-                    filled: true,
-                    fillColor: theme.colorScheme.onSurface.withValues(
-                      alpha: 0.05,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: AppRadii.mdBorder,
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Please enter a name';
-                    }
-                    return null;
-                  },
-                ),
-              ],
-            ),
-          ),
-          actionsAlignment: MainAxisAlignment.spaceEvenly,
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (formKey.currentState?.validate() ?? false) {
-                  AppHaptics.mediumImpact(context);
-                  final name = nameController.text.trim();
-                  await splitVM.addCustomProfile(name: name);
-                  if (dialogCtx.mounted) {
-                    Navigator.pop(dialogCtx);
-                  }
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('$name added to friends'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  }
-                }
-              },
-              child: const Text('Add Friend'),
-            ),
-          ],
-        );
-      },
+      icon: Icons.person_add_rounded,
+      title: 'Add Friend',
+      subtitle: 'Add someone to split expenses with, even if they are not on the app.',
+      labelText: 'Friend Name',
+      hintText: 'e.g. Rohan Verma',
+      prefixIcon: Icons.person_outline_rounded,
+      confirmLabel: 'Add Friend',
+      emptyErrorText: 'Please enter a name',
     );
+    if (name == null) return;
+    await splitVM.addCustomProfile(name: name);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$name added to friends'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 }

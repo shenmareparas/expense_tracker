@@ -9,7 +9,10 @@ import '../utils/exceptions.dart';
 /// Category name lists are cached and only recalculated when the
 /// underlying category list changes.
 class CategoryViewModel extends ChangeNotifier {
-  final DatabaseService _databaseService = DatabaseService.instance;
+  final DatabaseService _databaseService;
+
+  CategoryViewModel({DatabaseService? databaseService})
+    : _databaseService = databaseService ?? DatabaseService.instance;
 
   List<CategoryModel> _categories = [];
   List<CategoryModel> get categories => _categories;
@@ -46,17 +49,31 @@ class CategoryViewModel extends ChangeNotifier {
     return names;
   }
 
+  /// Clears all in-memory state on sign-out to prevent cross-user leakage.
+  void reset() {
+    _categories = [];
+    _expenseCategories = [];
+    _incomeCategories = [];
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   // ── Data Operations ───────────────────────────────────────────────────
+
+  Future<void> _fetchCategories({bool forceRefresh = false}) async {
+    _categories = List.from(
+      await _databaseService.getCategories(forceRefresh: forceRefresh),
+    );
+    _recomputeCategoryLists();
+  }
 
   Future<void> loadCategories({bool forceRefresh = false}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      _categories = List.from(
-        await _databaseService.getCategories(forceRefresh: forceRefresh),
-      );
-      _recomputeCategoryLists();
+      await _fetchCategories(forceRefresh: forceRefresh);
     } catch (e) {
       _errorMessage = _mapError(e);
     } finally {
@@ -77,13 +94,14 @@ class CategoryViewModel extends ChangeNotifier {
         type: type,
         orderIndex: orderIndex,
       );
-      await loadCategories(forceRefresh: true);
+      await _fetchCategories(forceRefresh: true);
       return true;
     } catch (e) {
       _errorMessage = _mapError(e);
+      return false;
+    } finally {
       _isLoading = false;
       notifyListeners();
-      return false;
     }
   }
 
@@ -112,13 +130,14 @@ class CategoryViewModel extends ChangeNotifier {
         oldName: oldName,
       );
 
-      await loadCategories(forceRefresh: true);
+      await _fetchCategories(forceRefresh: true);
       return true;
     } catch (e) {
       _errorMessage = _mapError(e);
+      return false;
+    } finally {
       _isLoading = false;
       notifyListeners();
-      return false;
     }
   }
 
@@ -164,10 +183,14 @@ class CategoryViewModel extends ChangeNotifier {
 
     try {
       await _databaseService.reorderCategories(items);
-      await loadCategories(forceRefresh: true);
+      await _fetchCategories(forceRefresh: true);
     } catch (e) {
       _errorMessage = 'Failed to reorder categories';
-      await loadCategories(forceRefresh: true); // revert optimistic update
+      try {
+        await _fetchCategories(forceRefresh: true); // revert optimistic update
+      } catch (_) {}
+    } finally {
+      notifyListeners();
     }
   }
 
@@ -180,7 +203,7 @@ class CategoryViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       await _databaseService.deleteCategory(id);
-      await loadCategories(forceRefresh: true);
+      await _fetchCategories(forceRefresh: true);
     } catch (e) {
       _errorMessage = _mapError(e);
     } finally {
@@ -218,7 +241,7 @@ class CategoryViewModel extends ChangeNotifier {
       if (toInsert.isNotEmpty) {
         await _databaseService.addCategories(toInsert);
       }
-      await loadCategories(forceRefresh: true);
+      await _fetchCategories(forceRefresh: true);
     } catch (e) {
       _errorMessage = _mapError(e);
     } finally {

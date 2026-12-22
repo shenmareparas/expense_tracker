@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../app/supabase_config.dart';
 import '../models/transaction.dart';
 import '../models/category.dart';
 import '../models/profile.dart';
@@ -21,7 +22,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  final _supabase = Supabase.instance.client;
+  final _supabase = SupabaseConfig.client;
 
   Exception _mapError(Object error) {
     if (error is SocketException) {
@@ -74,12 +75,18 @@ class DatabaseService {
   /// Profiles almost never change; a long TTL is safe.
   static const _profilesCacheTtl = Duration(minutes: 10);
 
+  /// Custom friends change infrequently; share the profiles TTL.
+  static const _customFriendsCacheTtl = Duration(minutes: 10);
+
   /// Split expenses can change via settle-up; keep TTL moderate.
   static const _splitCacheTtl = Duration(minutes: 2);
 
-  List<TransactionModel>? _cachedTransactions;
-  DateTime? _transactionsFetchedAt;
-  String? _cachedFilterKey;
+  static const int _maxTransactionCacheEntries = 5;
+
+  /// Bounded LRU cache of transaction lists keyed by query filter key.
+  /// Preserves Home all-time, Analytics ranges, and PDF exports concurrently.
+  final Map<String, ({List<TransactionModel> items, DateTime fetchedAt})>
+  _transactionCache = {};
 
   /// In-flight request deduplicators keyed by query filter so concurrent
   /// callers with different filters (e.g. Home all-time vs Analytics 7D) never
@@ -89,6 +96,7 @@ class DatabaseService {
 
   List<CategoryModel>? _cachedCategories;
   DateTime? _categoriesFetchedAt;
+  Completer<List<CategoryModel>>? _ongoingCategoriesFetch;
 
   List<SplitExpenseModel>? _cachedSplitExpenses;
   DateTime? _splitExpensesFetchedAt;
@@ -97,6 +105,10 @@ class DatabaseService {
   List<ProfileModel>? _cachedProfiles;
   DateTime? _profilesFetchedAt;
   Completer<List<ProfileModel>>? _ongoingProfilesFetch;
+
+  List<ProfileModel>? _cachedCustomFriends;
+  DateTime? _customFriendsFetchedAt;
+  Completer<List<ProfileModel>>? _ongoingCustomFriendsFetch;
 
   bool _isCacheValid(DateTime? fetchedAt, Duration ttl) {
     if (fetchedAt == null) return false;
@@ -115,15 +127,31 @@ class DatabaseService {
 
   /// Clears all in-memory caches. Call on sign-out to prevent cross-user leakage.
   void clearCache() {
-    _cachedTransactions = null;
-    _transactionsFetchedAt = null;
-    _cachedFilterKey = null;
+    _transactionCache.clear();
     _cachedCategories = null;
     _categoriesFetchedAt = null;
     _cachedSplitExpenses = null;
     _splitExpensesFetchedAt = null;
     _cachedProfiles = null;
     _profilesFetchedAt = null;
+    _cachedCustomFriends = null;
+    _customFriendsFetchedAt = null;
+  }
+
+  void _invalidateCustomFriendsCache() {
+    _cachedCustomFriends = null;
+    _customFriendsFetchedAt = null;
+  }
+
+  void _putTransactionCache(String filterKey, List<TransactionModel> items) {
+    _transactionCache.remove(filterKey);
+    _transactionCache[filterKey] = (
+      items: List<TransactionModel>.unmodifiable(items),
+      fetchedAt: DateTime.now(),
+    );
+    while (_transactionCache.length > _maxTransactionCacheEntries) {
+      _transactionCache.remove(_transactionCache.keys.first);
+    }
   }
 
   Future<List<TransactionModel>> getTransactions({
@@ -146,14 +174,15 @@ class DatabaseService {
       offset?.toString() ?? '',
     ].join('|');
 
-    final canUseCache =
-        !forceRefresh &&
-        _cachedTransactions != null &&
-        _isCacheValid(_transactionsFetchedAt, _transactionCacheTtl) &&
-        _cachedFilterKey == filterKey;
-
-    if (canUseCache) {
-      return List.unmodifiable(_cachedTransactions!);
+    if (!forceRefresh) {
+      final cached = _transactionCache[filterKey];
+      if (cached != null &&
+          _isCacheValid(cached.fetchedAt, _transactionCacheTtl)) {
+        // Refresh recency order for LRU eviction.
+        _transactionCache.remove(filterKey);
+        _transactionCache[filterKey] = cached;
+        return cached.items;
+      }
     }
 
     Completer<List<TransactionModel>>? completer;
@@ -215,15 +244,10 @@ class DatabaseService {
           .map((e) => TransactionModel.fromJson(e as Map<String, dynamic>))
           .toList();
 
-      if (!forceRefresh) {
-        _cachedTransactions = transactions;
-        _transactionsFetchedAt = DateTime.now();
-        _cachedFilterKey = filterKey;
-        final result = List<TransactionModel>.unmodifiable(transactions);
-        completer?.complete(result);
-        return result;
-      }
-      return transactions;
+      _putTransactionCache(filterKey, transactions);
+      final result = List<TransactionModel>.unmodifiable(transactions);
+      completer?.complete(result);
+      return result;
     } catch (e) {
       final mapped = _mapError(e);
       completer?.completeError(mapped);
@@ -316,9 +340,7 @@ class DatabaseService {
   }
 
   void _invalidateTransactionCache() {
-    _cachedTransactions = null;
-    _transactionsFetchedAt = null;
-    _cachedFilterKey = null;
+    _transactionCache.clear();
   }
 
   // ── Categories ───────────────────────────────────────────────────────
@@ -327,25 +349,46 @@ class DatabaseService {
       'id, user_id, name, type, order_index, created_at';
 
   Future<List<CategoryModel>> getCategories({bool forceRefresh = false}) async {
-    return _execute(() async {
-      if (!forceRefresh &&
-          _cachedCategories != null &&
-          _isCacheValid(_categoriesFetchedAt, _categoryCacheTtl)) {
-        return List.unmodifiable(_cachedCategories!);
-      }
-
-      final response = await _supabase
-          .from('categories')
-          .select(_categoryColumns)
-          .order('order_index', ascending: true);
-
-      _cachedCategories = (response as List<dynamic>)
-          .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
-          .toList();
-      _categoriesFetchedAt = DateTime.now();
-
+    if (!forceRefresh &&
+        _cachedCategories != null &&
+        _isCacheValid(_categoriesFetchedAt, _categoryCacheTtl)) {
       return List.unmodifiable(_cachedCategories!);
-    });
+    }
+
+    if (!forceRefresh && _ongoingCategoriesFetch != null) {
+      return _ongoingCategoriesFetch!.future;
+    }
+
+    final completer = !forceRefresh ? Completer<List<CategoryModel>>() : null;
+    if (completer != null) {
+      _ongoingCategoriesFetch = completer;
+    }
+
+    try {
+      final categories = await _execute(() async {
+        final response = await _supabase
+            .from('categories')
+            .select(_categoryColumns)
+            .order('order_index', ascending: true);
+
+        return (response as List<dynamic>)
+            .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+      _cachedCategories = categories;
+      _categoriesFetchedAt = DateTime.now();
+      final result = List<CategoryModel>.unmodifiable(categories);
+      completer?.complete(result);
+      return result;
+    } catch (e) {
+      completer?.completeError(e);
+      rethrow;
+    } finally {
+      if (completer != null && _ongoingCategoriesFetch == completer) {
+        _ongoingCategoriesFetch = null;
+      }
+    }
   }
 
   Future<void> addCategory({
@@ -506,11 +549,150 @@ class DatabaseService {
     }
   }
 
+  // ── Custom Friends (Cloud-Synced) ───────────────────────────────────
+
+  static const _customFriendColumns = 'id, name, email';
+
+  Future<List<ProfileModel>> getCustomFriends({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _cachedCustomFriends != null &&
+        _isCacheValid(_customFriendsFetchedAt, _customFriendsCacheTtl)) {
+      return List.unmodifiable(_cachedCustomFriends!);
+    }
+
+    if (!forceRefresh && _ongoingCustomFriendsFetch != null) {
+      return _ongoingCustomFriendsFetch!.future;
+    }
+
+    final completer = !forceRefresh ? Completer<List<ProfileModel>>() : null;
+    if (completer != null) {
+      _ongoingCustomFriendsFetch = completer;
+    }
+
+    try {
+      final list = await _execute(() async {
+        final userId = _supabase.auth.currentUser?.id;
+        if (userId == null) throw const UnauthenticatedException();
+
+        final response = await _supabase
+            .from('custom_friends')
+            .select(_customFriendColumns)
+            .eq('user_id', userId)
+            .order('name', ascending: true);
+
+        return (response as List<dynamic>)
+            .map((e) => ProfileModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+      _cachedCustomFriends = list;
+      _customFriendsFetchedAt = DateTime.now();
+      final result = List<ProfileModel>.unmodifiable(list);
+      completer?.complete(result);
+      return result;
+    } catch (e) {
+      completer?.completeError(e);
+      rethrow;
+    } finally {
+      if (completer != null && _ongoingCustomFriendsFetch == completer) {
+        _ongoingCustomFriendsFetch = null;
+      }
+    }
+  }
+
+  Future<ProfileModel> addCustomFriend(ProfileModel profile) async {
+    return _executeMutation(() async {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) throw const UnauthenticatedException();
+
+      final response = await _supabase
+          .from('custom_friends')
+          .insert({
+            'id': profile.id,
+            'user_id': userId,
+            'name': profile.name,
+            'email': profile.email,
+          })
+          .select(_customFriendColumns)
+          .single();
+
+      _invalidateCustomFriendsCache();
+      return ProfileModel.fromJson(response);
+    });
+  }
+
+  /// Idempotently migrates local custom friends to Supabase.
+  /// Uses `ignoreDuplicates: true` so existing cloud records are never overwritten.
+  Future<void> upsertCustomFriends(List<ProfileModel> profiles) async {
+    if (profiles.isEmpty) return;
+    return _executeMutation(() async {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) throw const UnauthenticatedException();
+
+      final rows = profiles
+          .map(
+            (p) => {
+              'id': p.id,
+              'user_id': userId,
+              'name': p.name ?? p.displayName,
+              'email': p.email,
+            },
+          )
+          .toList();
+
+      await _supabase
+          .from('custom_friends')
+          .upsert(rows, onConflict: 'id', ignoreDuplicates: true);
+
+      _invalidateCustomFriendsCache();
+    });
+  }
+
+  Future<void> updateCustomFriend({
+    required String id,
+    required String name,
+  }) async {
+    return _executeMutation(() async {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) throw const UnauthenticatedException();
+
+      await _supabase
+          .from('custom_friends')
+          .update({'name': name})
+          .eq('id', id)
+          .eq('user_id', userId);
+
+      _invalidateCustomFriendsCache();
+    });
+  }
+
+  Future<void> deleteCustomFriend(String id) async {
+    return _executeMutation(() async {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) throw const UnauthenticatedException();
+
+      await _supabase
+          .from('custom_friends')
+          .delete()
+          .eq('id', id)
+          .eq('user_id', userId);
+
+      _invalidateCustomFriendsCache();
+    });
+  }
+
   Future<List<SplitExpenseModel>> _enrichSplitsWithProfiles(
     List<dynamic> rawRows,
   ) async {
     final profileList = await getProfiles(forceRefresh: false);
-    final profilesMap = {for (final p in profileList) p.id: p.toJson()};
+    final customFriends = await getCustomFriends(forceRefresh: false)
+        .catchError((_) => const <ProfileModel>[]);
+    final profilesMap = <String, Map<String, dynamic>>{
+      for (final p in profileList) p.id: p.toJson(),
+      for (final c in customFriends) c.id: c.toJson(),
+    };
 
     return rawRows.map((e) {
       final map = Map<String, dynamic>.from(e as Map<String, dynamic>);
