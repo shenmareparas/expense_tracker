@@ -10,6 +10,7 @@ import '../../utils/currency_formatter.dart';
 import '../../utils/date_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../viewmodels/split_viewmodel.dart';
+import '../../viewmodels/theme_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/confirm_dialog.dart';
@@ -543,9 +544,14 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
     final isSettled = split.status == 'settled';
     final visual = CategoryIcons.forCategory(split.category);
 
+    final swipeGesturesEnabled = context.select<ThemeViewModel, bool>(
+      (vm) => vm.swipeGesturesEnabled,
+    );
+
     return RoundedDismissible(
       key: Key('rd_${split.id}'),
       itemKey: Key(split.id),
+      enabled: swipeGesturesEnabled,
       backgroundColor: semantics.expense,
       startToEndBackgroundColor: isSettled
           ? semantics.warning

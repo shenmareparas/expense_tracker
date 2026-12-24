@@ -22,6 +22,7 @@ class RoundedDismissible extends StatefulWidget {
   final ConfirmDismissCallback? confirmDismiss;
   final DismissDirectionCallback? onDismissed;
   final Future<void> Function()? onSwipeRight;
+  final bool enabled;
 
   const RoundedDismissible({
     super.key,
@@ -36,6 +37,7 @@ class RoundedDismissible extends StatefulWidget {
     this.confirmDismiss,
     this.onDismissed,
     this.onSwipeRight,
+    this.enabled = true,
   });
 
   @override
@@ -98,6 +100,13 @@ class _RoundedDismissibleState extends State<RoundedDismissible> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.enabled) {
+      return Padding(
+        padding: widget.margin,
+        child: widget.child,
+      );
+    }
+
     final radius = widget.borderRadius ?? AppRadii.lgBorder;
     final hasRightAction = widget.onSwipeRight != null;
 

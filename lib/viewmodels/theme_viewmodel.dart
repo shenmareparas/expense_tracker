@@ -12,6 +12,7 @@ class ThemeViewModel extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   bool _useDynamicColor = false;
   bool _hapticEnabled = true;
+  bool _swipeGesturesEnabled = true;
   String _defaultAnalyticsTab = 'expense';
   List<String> _analyticsTabOrder = ['expense', 'income', 'net'];
   SharedPreferences? _prefs;
@@ -19,6 +20,7 @@ class ThemeViewModel extends ChangeNotifier {
   ThemeMode get themeMode => _themeMode;
   bool get useDynamicColor => _useDynamicColor;
   bool get hapticEnabled => _hapticEnabled;
+  bool get swipeGesturesEnabled => _swipeGesturesEnabled;
   String get defaultAnalyticsTab => _defaultAnalyticsTab;
   List<String> get analyticsTabOrder => _analyticsTabOrder;
 
@@ -32,6 +34,7 @@ class ThemeViewModel extends ChangeNotifier {
     _useDynamicColor = _prefs!.getBool('use_dynamic_color') ?? false;
     _hapticEnabled = _prefs!.getBool('haptic_enabled') ?? true;
     AppHaptics.enabled = _hapticEnabled;
+    _swipeGesturesEnabled = _prefs!.getBool('swipe_gestures_enabled') ?? true;
     _defaultAnalyticsTab =
         _prefs!.getString('default_analytics_tab') ?? 'expense';
     _analyticsTabOrder =
@@ -68,6 +71,14 @@ class ThemeViewModel extends ChangeNotifier {
 
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setBool('haptic_enabled', enabled);
+  }
+
+  Future<void> setSwipeGesturesEnabled(bool enabled) async {
+    _swipeGesturesEnabled = enabled;
+    notifyListeners();
+
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs!.setBool('swipe_gestures_enabled', enabled);
   }
 
   Future<void> setDefaultAnalyticsTab(String tab) async {

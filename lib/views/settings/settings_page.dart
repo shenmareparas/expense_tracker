@@ -252,6 +252,36 @@ class SettingsPage extends StatelessWidget {
                 },
               ),
             ),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: semantics.cardBorder,
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.swipe_rounded,
+                color: theme.colorScheme.primary,
+              ),
+              title: const Text(
+                'Swipe Gestures',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              subtitle: const Text(
+                'Swipe to delete, duplicate, or settle items',
+              ),
+              trailing: Consumer<ThemeViewModel>(
+                builder: (context, settingsVM, _) {
+                  return Switch(
+                    value: settingsVM.swipeGesturesEnabled,
+                    onChanged: (value) {
+                      AppHaptics.selectionClick(context);
+                      settingsVM.setSwipeGesturesEnabled(value);
+                    },
+                  );
+                },
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 24),

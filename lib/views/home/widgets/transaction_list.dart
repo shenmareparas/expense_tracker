@@ -9,6 +9,7 @@ import '../../../utils/currency_formatter.dart';
 import '../../../utils/haptics.dart';
 import '../../../utils/split_text.dart';
 import '../../../viewmodels/split_viewmodel.dart';
+import '../../../viewmodels/theme_viewmodel.dart';
 import '../../../viewmodels/transaction_viewmodel.dart';
 import '../../../views/split/add_split_page.dart';
 import '../../../views/transaction/add_transaction_page.dart';
@@ -524,9 +525,14 @@ class _TransactionListViewState extends State<TransactionListView> {
       onSwipeRight = null;
     }
 
+    final swipeGesturesEnabled = context.select<ThemeViewModel, bool>(
+      (vm) => vm.swipeGesturesEnabled,
+    );
+
     return RoundedDismissible(
       key: Key('rd_${t.id}'),
       itemKey: Key(t.id),
+      enabled: swipeGesturesEnabled,
       backgroundColor: semantics.expense,
       startToEndBackgroundColor: swipeRightColor,
       startToEndIcon: swipeRightIcon,
