@@ -107,7 +107,10 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       if (!vm.hasAnalyticsSnapshot &&
           !vm.isLoadingAnalytics &&
           _selectedTimePeriod != 'custom') {
-        _applyFiltersSilently(_selectedTimePeriod);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !widget.isActive) return;
+          _applyFiltersSilently(_selectedTimePeriod);
+        });
       }
     }
   }

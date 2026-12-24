@@ -284,6 +284,9 @@ class _TransactionListViewState extends State<TransactionListView> {
       builder: (context, _, _) {
         final viewModel = context.read<TransactionViewModel>();
         final splitViewModel = context.read<SplitViewModel>();
+        final swipeGesturesEnabled = context.select<ThemeViewModel, bool>(
+          (vm) => vm.swipeGesturesEnabled,
+        );
         if (viewModel.isLoading && viewModel.transactions.isEmpty) {
           return const Center(child: LoadingIndicator());
         }
@@ -376,6 +379,7 @@ class _TransactionListViewState extends State<TransactionListView> {
                             txEntry.borrowerSplit,
                             viewModel,
                             splitViewModel,
+                            swipeGesturesEnabled: swipeGesturesEnabled,
                           );
                         },
                       ),
@@ -433,8 +437,9 @@ class _TransactionListViewState extends State<TransactionListView> {
     TransactionModel t,
     SplitExpenseModel? borrowerSplit,
     TransactionViewModel viewModel,
-    SplitViewModel splitViewModel,
-  ) {
+    SplitViewModel splitViewModel, {
+    required bool swipeGesturesEnabled,
+  }) {
     final isBorrowerSplit = t.isBorrowerSplit;
     final isPayerSplit = t.isPayerSplit;
     final isSettled = isBorrowerSplit && borrowerSplit?.status == 'settled';
@@ -524,10 +529,6 @@ class _TransactionListViewState extends State<TransactionListView> {
       swipeRightIcon = null;
       onSwipeRight = null;
     }
-
-    final swipeGesturesEnabled = context.select<ThemeViewModel, bool>(
-      (vm) => vm.swipeGesturesEnabled,
-    );
 
     return RoundedDismissible(
       key: Key('rd_${t.id}'),
