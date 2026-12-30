@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_tokens.dart';
@@ -25,6 +26,7 @@ class SummaryHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final radius = borderRadius ?? AppRadii.xlBorder;
 
     final container = AnimatedContainer(
@@ -64,6 +66,7 @@ class HeroStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
@@ -119,6 +122,7 @@ class HeroMetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -222,6 +226,7 @@ class HeroRatioBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final total = leftValue + rightValue;
     if (total <= 0) return const SizedBox.shrink();
 

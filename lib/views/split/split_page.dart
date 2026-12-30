@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -82,6 +83,7 @@ class _SplitPageState extends State<SplitPage> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 

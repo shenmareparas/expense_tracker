@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,6 +33,7 @@ class AnalyticsInsightsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final semantics = AppSemanticColors.of(context);
 
     final positiveDays = dailyData.where((e) => e.value > 0).length;
@@ -125,7 +127,7 @@ class AnalyticsInsightsGrid extends StatelessWidget {
                         highestDay.value,
                         trimZeroDecimals: true,
                       )
-                    : '₹0',
+                    : CurrencyFormatter.format(0, trimZeroDecimals: true),
                 subtitle: highestDay != null && highestDay.value > 0
                     ? _shortDateFormat.format(highestDay.key)
                     : 'No transactions',
@@ -194,6 +196,7 @@ class _InsightCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;

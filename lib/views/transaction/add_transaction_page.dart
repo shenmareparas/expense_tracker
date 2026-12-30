@@ -1,3 +1,5 @@
+import '../settings/activity_page.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -302,6 +304,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
+          if (isEditing)
+            HistoryButton(kind: 'transaction', id: widget.transaction!.id),
           if (isEditing)
             IconButton(
               icon: Icon(

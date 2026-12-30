@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ class FormSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 8),
@@ -44,6 +46,7 @@ class HeroAmountInputCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -87,6 +90,8 @@ class HeroAmountInputCard extends StatelessWidget {
                       maxWidth: 260,
                     ),
                     child: TextField(
+                      obscureText: PrivacyMode.enabled,
+                      enableInteractiveSelection: !PrivacyMode.enabled,
                       controller: controller,
                       focusNode: focusNode,
                       autofocus: false,
@@ -172,6 +177,7 @@ class StickySubmitBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
 

@@ -1,5 +1,8 @@
 class SplitExpenseModel {
   final String id;
+  final String? createdBy;
+  bool canManage(String? userId) => userId != null && createdBy == userId;
+
   final String payerId;
   final String borrowerId;
   final double amount;
@@ -18,6 +21,7 @@ class SplitExpenseModel {
 
   SplitExpenseModel({
     required this.id,
+    this.createdBy,
     required this.payerId,
     required this.borrowerId,
     required this.amount,
@@ -54,6 +58,7 @@ class SplitExpenseModel {
   factory SplitExpenseModel.fromJson(Map<String, dynamic> json) {
     return SplitExpenseModel(
       id: json['id'] as String,
+      createdBy: json['created_by'] as String?,
       payerId: json['payer_id'] as String,
       borrowerId: json['borrower_id'] as String,
       amount: (json['amount'] as num).toDouble(),
@@ -81,6 +86,7 @@ class SplitExpenseModel {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'created_by': createdBy,
       'payer_id': payerId,
       'borrower_id': borrowerId,
       'amount': amount,
@@ -111,6 +117,7 @@ class SplitExpenseModel {
   }) {
     return SplitExpenseModel(
       id: id ?? this.id,
+      createdBy: createdBy,
       payerId: payerId ?? this.payerId,
       borrowerId: borrowerId ?? this.borrowerId,
       amount: amount ?? this.amount,

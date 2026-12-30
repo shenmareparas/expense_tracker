@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/profile.dart';
@@ -295,6 +296,7 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final semantics = AppSemanticColors.of(context);
@@ -851,7 +853,7 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
                   isYouOwe
                       ? '$_partnerShortLabel paid the entire bill on your behalf.'
                       : _hasMultiplePartners
-                      ? 'The full bill is split evenly among your friends (your share is ₹0).'
+                      ? 'The full bill is split evenly among your friends.'
                       : 'You paid the entire bill on $_partnerShortLabel\'s behalf.',
                   style: TextStyle(
                     fontSize: 12.5,
@@ -1207,6 +1209,8 @@ class _SplitOptionsSheetState extends State<SplitOptionsSheet> {
             width: 112,
             height: 40,
             child: TextField(
+              obscureText: PrivacyMode.enabled,
+              enableInteractiveSelection: !PrivacyMode.enabled,
               controller: controller,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,

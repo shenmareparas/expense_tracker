@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -36,6 +37,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -84,6 +86,9 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
 
         final netBalance = sumOwedToUser - sumUserOwes;
         final isOwed = netBalance > 0;
+        final canSettle = allPartnerSplits.every(
+          (s) => s.status != 'pending' || s.canManage(currentUserId),
+        );
         final isSettledUp = netBalance.abs() < 0.005;
         final avatarColors = AvatarColors.forKey(
           currentPartner.id,
@@ -331,7 +336,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                                       ),
                                     )
                                   : OutlinedButton.icon(
-                                      onPressed: !isSettledUp
+                                      onPressed: canSettle && !isSettledUp
                                           ? () async {
                                               final txVM =
                                                   Provider.of<
@@ -551,7 +556,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
     return RoundedDismissible(
       key: Key('rd_${split.id}'),
       itemKey: Key(split.id),
-      enabled: swipeGesturesEnabled,
+      enabled: swipeGesturesEnabled && split.canManage(splitVM.currentUserId),
       backgroundColor: semantics.expense,
       startToEndBackgroundColor: isSettled
           ? semantics.warning
@@ -706,64 +711,75 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                   ),
                 ],
               ),
-              PopupMenuButton<String>(
-                icon: Icon(
-                  Icons.more_vert_rounded,
-                  size: 19,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                shape: RoundedRectangleBorder(borderRadius: AppRadii.mdBorder),
-                onSelected: (value) async {
-                  AppHaptics.selectionClick(context);
-                  final txVM = Provider.of<TransactionViewModel>(
-                    context,
-                    listen: false,
-                  );
-                  if (value == 'toggle_status') {
-                    await splitVM.toggleSettled(split, transactionVM: txVM);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            isSettled
-                                ? 'Marked "${split.description}" as pending'
-                                : 'Marked "${split.description}" as settled',
+              if (!split.canManage(splitVM.currentUserId))
+                const Tooltip(
+                  message: 'View only',
+                  child: Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Icon(Icons.lock_outline, size: 18),
+                  ),
+                )
+              else
+                PopupMenuButton<String>(
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    size: 19,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.mdBorder,
+                  ),
+                  onSelected: (value) async {
+                    AppHaptics.selectionClick(context);
+                    final txVM = Provider.of<TransactionViewModel>(
+                      context,
+                      listen: false,
+                    );
+                    if (value == 'toggle_status') {
+                      await splitVM.toggleSettled(split, transactionVM: txVM);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isSettled
+                                  ? 'Marked "${split.description}" as pending'
+                                  : 'Marked "${split.description}" as settled',
+                            ),
+                            duration: const Duration(seconds: 2),
                           ),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
+                        );
+                      }
                     }
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem<String>(
-                    value: 'toggle_status',
-                    child: Row(
-                      children: [
-                        Icon(
-                          isSettled
-                              ? Icons.undo_rounded
-                              : Icons.check_circle_outline_rounded,
-                          size: 18,
-                          color: isSettled
-                              ? semantics.warning
-                              : semantics.income,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          isSettled ? 'Mark as Pending' : 'Mark as Settled',
-                          style: TextStyle(
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem<String>(
+                      value: 'toggle_status',
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSettled
+                                ? Icons.undo_rounded
+                                : Icons.check_circle_outline_rounded,
+                            size: 18,
                             color: isSettled
                                 ? semantics.warning
                                 : semantics.income,
-                            fontWeight: FontWeight.w600,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 10),
+                          Text(
+                            isSettled ? 'Mark as Pending' : 'Mark as Settled',
+                            style: TextStyle(
+                              color: isSettled
+                                  ? semantics.warning
+                                  : semantics.income,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
         ),

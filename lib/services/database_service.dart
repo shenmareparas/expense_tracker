@@ -687,7 +687,7 @@ class DatabaseService {
   }
 
   static const _splitExpenseColumns =
-      'id, payer_id, borrower_id, amount, total_amount, description, category, status, expense_date, created_at';
+      'id, created_by, payer_id, borrower_id, amount, total_amount, description, category, status, expense_date, created_at';
 
   Future<List<SplitExpenseModel>> _enrichSplitsWithProfiles(
     List<dynamic> rawRows,
@@ -899,7 +899,7 @@ class DatabaseService {
             'expense_date': expenseDate.toUtc().toIso8601String(),
           })
           .eq('id', id)
-          .or('payer_id.eq.$currentUserId,borrower_id.eq.$currentUserId')
+          .eq('created_by', currentUserId)
           .select(_splitExpenseColumns)
           .single();
 
@@ -921,7 +921,9 @@ class DatabaseService {
           .from('split_expenses')
           .update({'status': status})
           .eq('id', id)
-          .or('payer_id.eq.$userId,borrower_id.eq.$userId');
+          .eq('created_by', userId)
+          .select('id')
+          .single();
 
       _invalidateSplitCache();
     });
@@ -936,7 +938,7 @@ class DatabaseService {
           .from('split_expenses')
           .delete()
           .eq('id', id)
-          .or('payer_id.eq.$userId,borrower_id.eq.$userId')
+          .eq('created_by', userId)
           .select();
 
       if ((response as List).isEmpty) {
@@ -961,7 +963,7 @@ class DatabaseService {
           .from('split_expenses')
           .delete()
           .inFilter('id', ids)
-          .or('payer_id.eq.$userId,borrower_id.eq.$userId');
+          .eq('created_by', userId);
 
       _invalidateSplitCache();
     });
@@ -982,7 +984,7 @@ class DatabaseService {
           .from('split_expenses')
           .update({'status': status})
           .inFilter('id', ids)
-          .or('payer_id.eq.$userId,borrower_id.eq.$userId');
+          .eq('created_by', userId);
 
       _invalidateSplitCache();
     });

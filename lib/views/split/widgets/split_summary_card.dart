@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/profile.dart';
@@ -37,6 +38,7 @@ class SplitSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -151,6 +153,7 @@ class _InlinePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 

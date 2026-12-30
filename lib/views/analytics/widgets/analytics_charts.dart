@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +28,7 @@ class _AnalyticsPieChartState extends State<AnalyticsPieChart> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final isTouching =
         _touchedIndex >= 0 && _touchedIndex < widget.categories.length;
@@ -239,6 +241,7 @@ class _AnalyticsBarChartState extends State<AnalyticsBarChart> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     if (widget.dailyData.isEmpty) {
       return const SizedBox(
         height: 220,

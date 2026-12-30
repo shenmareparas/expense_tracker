@@ -567,6 +567,7 @@ class SplitViewModel extends ChangeNotifier {
       );
 
       _splitExpenses.insertAll(0, newSplits);
+      await _refreshNewPartners(newSplits);
       return true;
     } catch (e) {
       _errorMessage = _mapError(e);
@@ -585,13 +586,31 @@ class SplitViewModel extends ChangeNotifier {
       final sameTotal = (s.totalAmount - split.totalAmount).abs() < 0.05;
       final sameDate =
           s.expenseDate.difference(split.expenseDate).inMinutes.abs() < 5;
-      return sameTotal && sameDate;
+      return s.createdBy == split.createdBy && sameTotal && sameDate;
     }).toList();
 
     if (list.isEmpty || !list.any((s) => s.id == split.id)) {
       return [split];
     }
     return list;
+  }
+
+  Future<void> _refreshNewPartners(List<SplitExpenseModel> rows) async {
+    final known = {currentUserId, for (final profile in profiles) profile.id};
+    if (rows.any(
+      (s) => !known.contains(s.payerId) || !known.contains(s.borrowerId),
+    )) {
+      await loadProfiles(forceRefresh: true);
+    }
+  }
+
+  bool _ownsAll(List<String> ids) {
+    final remaining = ids.toSet();
+    if (remaining.isEmpty) return false;
+    for (final split in _splitExpenses) {
+      if (split.canManage(currentUserId)) remaining.remove(split.id);
+    }
+    return remaining.isEmpty;
   }
 
   Future<bool> updateSplitExpenseGroup({
@@ -604,6 +623,7 @@ class SplitViewModel extends ChangeNotifier {
     bool isPayer = true,
     String? payerId,
   }) async {
+    if (!_ownsAll(oldSplitIds)) return false;
     _isSaving = true;
     _errorMessage = null;
     notifyListeners();
@@ -623,10 +643,11 @@ class SplitViewModel extends ChangeNotifier {
 
       _splitExpenses.removeWhere((s) => oldIdSet.contains(s.id));
       _splitExpenses.insertAll(0, resolvedNewSplits);
+      await _refreshNewPartners(resolvedNewSplits);
       return true;
     } catch (e) {
-      _errorMessage = _mapError(e);
       await loadSplitExpenses();
+      _errorMessage = _mapError(e);
       return false;
     } finally {
       _isSaving = false;
@@ -645,6 +666,7 @@ class SplitViewModel extends ChangeNotifier {
     bool isPayer = true,
     String? payerId,
   }) async {
+    if (!_ownsAll([id])) return false;
     _isSaving = true;
     _errorMessage = null;
 
@@ -705,6 +727,7 @@ class SplitViewModel extends ChangeNotifier {
     SplitExpenseModel split, {
     TransactionViewModel? transactionVM,
   }) async {
+    if (!_ownsAll([split.id])) return;
     final uid = currentUserId;
     if (uid == null) return;
     if (split.payerId != uid && split.borrowerId != uid) return;
@@ -1087,6 +1110,7 @@ class SplitViewModel extends ChangeNotifier {
     String id, {
     TransactionViewModel? transactionVM,
   }) async {
+    if (!_ownsAll([id])) return;
     final index = _splitExpenses.indexWhere((s) => s.id == id);
     if (index == -1) return;
 
@@ -1147,6 +1171,7 @@ class SplitViewModel extends ChangeNotifier {
     List<String> ids, {
     TransactionViewModel? transactionVM,
   }) async {
+    if (!_ownsAll(ids)) return;
     if (ids.isEmpty) return;
     final idSet = ids.toSet();
     final backupList = _splitExpenses
@@ -1194,6 +1219,7 @@ class SplitViewModel extends ChangeNotifier {
     if (splitDesc.isEmpty) return;
 
     final matchingSplits = _splitExpenses.where((s) {
+      if (!s.canManage(uid)) return false;
       final matchesUser = s.payerId == uid || s.borrowerId == uid;
       final matchesDesc =
           s.description.trim().toLowerCase() == splitDesc.toLowerCase() ||
@@ -1233,6 +1259,7 @@ class SplitViewModel extends ChangeNotifier {
     );
 
     final matchingSplits = _splitExpenses.where((s) {
+      if (!s.canManage(uid)) return false;
       final matchesUser = s.payerId == uid;
       final matchesDesc =
           s.description.trim().toLowerCase() == matchSplitDesc.toLowerCase() ||
@@ -1300,7 +1327,9 @@ class SplitViewModel extends ChangeNotifier {
               (s.borrowerId == uid && s.payerId == partnerId));
     }).toList();
 
-    if (pendingSplits.isEmpty) return;
+    if (pendingSplits.isEmpty || pendingSplits.any((s) => !s.canManage(uid))) {
+      return;
+    }
 
     final pendingSplitIds = pendingSplits.map((s) => s.id).toList();
 

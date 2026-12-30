@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -124,6 +125,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -188,6 +190,15 @@ class _HomePageState extends State<HomePage> {
               },
             )
           else if (_selectedIndex == 0) ...[
+            IconButton(
+              tooltip: PrivacyMode.enabled ? 'Show amounts' : 'Hide amounts',
+              icon: Icon(
+                PrivacyMode.enabled
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              onPressed: () => PrivacyMode.change(!PrivacyMode.enabled),
+            ),
             Selector<TransactionViewModel, bool>(
               selector: (_, vm) => ActiveFilterChipsBar.hasActiveFilters(vm),
               builder: (context, hasFilters, _) {

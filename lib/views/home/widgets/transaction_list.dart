@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -270,6 +271,7 @@ class _TransactionListViewState extends State<TransactionListView> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     return Selector2<
       TransactionViewModel,
       SplitViewModel,
@@ -533,7 +535,10 @@ class _TransactionListViewState extends State<TransactionListView> {
     return RoundedDismissible(
       key: Key('rd_${t.id}'),
       itemKey: Key(t.id),
-      enabled: swipeGesturesEnabled,
+      enabled:
+          swipeGesturesEnabled &&
+          (!isBorrowerSplit ||
+              borrowerSplit?.canManage(splitViewModel.currentUserId) == true),
       backgroundColor: semantics.expense,
       startToEndBackgroundColor: swipeRightColor,
       startToEndIcon: swipeRightIcon,

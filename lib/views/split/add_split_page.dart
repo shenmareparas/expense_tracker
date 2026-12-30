@@ -1,3 +1,6 @@
+import '../settings/activity_page.dart';
+
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -121,6 +124,13 @@ class _AddSplitPageState extends State<AddSplitPage> {
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (widget.splitExpense?.canManage(
+            context.read<SplitViewModel>().currentUserId,
+          ) ==
+          false) {
+        return;
+      }
       final categoryVM = Provider.of<CategoryViewModel>(context, listen: false);
       if (categoryVM.categories.isEmpty) {
         categoryVM.loadCategories();
@@ -889,10 +899,65 @@ class _AddSplitPageState extends State<AddSplitPage> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final isEditing = widget.splitExpense != null;
+    final split = widget.splitExpense;
+    final uid = context.watch<SplitViewModel>().currentUserId;
+    if (split != null && !split.canManage(uid)) {
+      final date = split.expenseDate.toLocal();
+      final locale = MaterialLocalizations.of(context);
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Split Expense'),
+          actions: [HistoryButton(kind: 'split', id: split.id)],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const ListTile(
+              leading: Icon(Icons.lock_outline),
+              title: Text('View only'),
+              subtitle: Text(
+                'Only the person who added this expense can change it.',
+              ),
+            ),
+            ListTile(
+              title: Text(split.description),
+              subtitle: Text(split.category),
+              trailing: Text(
+                CurrencyFormatter.format(split.totalAmount),
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
+            ListTile(
+              title: const Text('Paid by'),
+              subtitle: Text(split.payerId == uid ? 'You' : split.displayPayer),
+            ),
+            ListTile(
+              title: Text(
+                split.borrowerId == uid
+                    ? 'Your share'
+                    : "${split.displayBorrower}’s share",
+              ),
+              trailing: Text(CurrencyFormatter.format(split.amount)),
+            ),
+            ListTile(
+              title: const Text('Date and time'),
+              subtitle: Text(
+                '${locale.formatMediumDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}',
+              ),
+            ),
+            ListTile(
+              title: const Text('Status'),
+              trailing: Text(split.status == 'settled' ? 'Settled' : 'Pending'),
+            ),
+          ],
+        ),
+      );
+    }
+    final isEditing = split != null;
     final accentColor = theme.colorScheme.primary;
 
     return Scaffold(
@@ -902,6 +967,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
+          if (isEditing) HistoryButton(kind: 'split', id: split.id),
           if (isEditing)
             IconButton(
               icon: Icon(

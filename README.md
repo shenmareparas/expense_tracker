@@ -2,7 +2,7 @@
 
 A personal finance and shared expense tracking app built with Flutter and Supabase, using Provider and an MVVM architecture.
 
-**Current version:** `1.2.0` (Settings footer and `pubspec.yaml`)
+**Current version:** `1.3.0` (Settings footer and `pubspec.yaml`)
 
 ---
 
@@ -11,11 +11,25 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 - **Authentication**: Sign in, sign up, password reset, and OTP recovery via Supabase Auth.
 - **Transactions & Filtering**: Log income and expenses with categories, payment methods (UPI or Cash), notes, and custom dates. Search by amount or description, and filter by type (including Split), categories, payment method, or date range. Supports swipe gestures to delete or duplicate transactions for today with confirmation dialogs and undo.
 - **Inline Math Input**: Enter arithmetic expressions (`+`, `-`, `*`, `/`) directly in amount fields with a centered operations bar below the input and live calculation preview.
-- **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add cloud-synced custom friends (with automatic one-time migration of legacy local friends), hide/unhide friends, swipe to settle/un-settle splits, and settle up balances.
+- **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add cloud-synced custom friends (with automatic one-time migration of legacy local friends), hide/unhide friends, and settle splits you created.
 - **Analytics & Charts**: Interactive category breakdowns and cash flow charts with customizable date ranges, synchronized with your personal and split expenses.
 - **Custom Categories**: Create, edit, delete, and reorder income and expense categories.
 - **PDF Statement Export**: Export filtered transaction statements as PDFs (defaulting to the last 7 days) using the same Material 3 filter sheet layout as **Filter Transactions**, to view, share, or save locally.
 - **Theming & Preferences**: Light, dark, and system themes using Material 3 Expressive (`material_ui` `^1.14.0`, `Typography.material2025`, `Springs`, `LoadingIndicator.contained` pull-to-refresh, and `MaterialShapes`), dynamic colors on Android, and configurable haptic feedback.
+
+---
+
+## Security and privacy
+
+- **Shared expenses** — The creator can edit, delete, settle or reopen a split, even if someone else paid. Other participants can see their shared details and history. **Settle Up** is available only when you created every pending share with that friend and the net balance is nonzero.
+- **Finding friends** — Search existing friends by name or email. To add a registered partner, enter their full verified email in the split picker and tap **Find account by email**.
+- **Privacy mode** — Tap the eye on Transactions or go to **Settings → Security & Privacy**. The app remembers this device setting, masks amounts as `₹ ••••••`, obscures amount inputs and blocks PDF export. Chart shapes, percentages, notes and previously exported files remain visible.
+- **Edit history** — Tap the history icon on a transaction or split to see who changed it, when, and the previous and new values. Recording began when the activity migration was installed. Deleting an expense leaves its history in the activity log.
+- **Activity log** — Open **Settings → Security & Privacy → Activity log** to filter account events, transactions and splits. Account events include sign-ins, password and email changes, and privacy toggles when the device can reach the server.
+
+Supabase limits each account to 10 new split shares per rolling minute, including at most 5 with the same partner, 20 split content edits and 30 remote email lookups. Each share in a group counts separately. Local friend searches and status-only changes do not consume those quotas.
+
+See the [database permission audit](supabase/SECURITY_AUDIT.md) for access rules, settlement safeguards and outstanding authentication settings.
 
 ---
 
@@ -85,16 +99,34 @@ lib/
    flutter pub get
    ```
 
-3. Run the app with your Supabase credentials:
+3. Check the database schema. The [migrations](supabase/migrations/) upgrade an existing Expense Tracker database with the original tables, policies and settlement trigger. They cannot initialize an empty project. Apply any missing migrations in timestamp order, starting with creator permissions and then activity and privacy. Skip migrations already recorded in the target project.
+
+4. Run the app with your project URL and client key. Never put a service-role key in the app.
+
    ```bash
    flutter run \
      --dart-define=SUPABASE_URL=https://your-project.supabase.co \
      --dart-define=SUPABASE_ANON_KEY=your-anon-key
    ```
-   Or using a `.env.json` file:
+
+   Alternatively, put the same two values in an untracked `.env.json` file.
+
    ```bash
    flutter run --dart-define-from-file=.env.json
    ```
+
+---
+
+## Verification
+
+Run the analyzer and Flutter tests from the project root.
+
+```bash
+flutter analyze
+flutter test
+```
+
+The Flutter suite covers split ownership and privacy masking. Verify database policies separately with two test accounts in a development project. Have one account create a split paid by the other, then confirm that both can see its history and only the creator can change it.
 
 ---
 

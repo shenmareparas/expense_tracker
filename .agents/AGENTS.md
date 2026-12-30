@@ -27,7 +27,16 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
 3. **Services -> SDK only**: Services encapsulate all PostgREST queries, Auth calls, error mapping, and caching. They return typed domain models or throw typed `AppException` subclasses.
 4. **Models are pure Dart**: No Flutter imports, no service calls, no state. Display-only computed getters (e.g., `displayName`) that derive from model fields are acceptable.
 
-> **Fully enforced and audited as of 2026-12-23**: `split_viewmodel.dart`, `add_split_page.dart`, `auth_viewmodel.dart`, and `export_pdf_bottom_sheet.dart` have zero direct `supabase_flutter` or Service imports. `PdfExportService.viewPdf()` returns `PdfViewResult` and `sharePdf()` returns `PdfShareResult`, keeping plugin types out of ViewModels. `SplitText` and `TransactionModel` split/settlement getters remove `TransactionTile`'s static import from `SplitViewModel` and centralize `'split:'` / `'split_borrower_'` logic. `AppHaptics` is decoupled via a static `AppHaptics.enabled` flag synchronized by `ThemeViewModel`. `SplitCalculator` centralizes all 6 split modes' pure-Dart math. `AuthGate` uses a single `authStateChanges` subscription driving both auth routing and sign-out ViewModel resets (`TransactionViewModel`, `CategoryViewModel`, `SplitViewModel`). `DatabaseService` uses explicit column lists (including `_splitExpenseColumns`), a bounded 5-entry LRU transaction cache, `Completer` dedup guarded by `!forceRefresh`, `Future.wait` profile+custom-friend enrichment, `.eq('user_id', userId)` on `getCategories()`, and atomic `SECURITY INVOKER` RPCs (`reorder_categories`, `replace_split_group`). `TransactionViewModel.updateTransaction` re-sorts on date changes and invalidates analytics snapshots, while `AddTransactionPage` only invokes `splitVM.updateSplitsForTransaction` when `isPayerSplit`. `SplitViewModel` indexes payer splits by normalized description, uses batch delete in `deleteSplitsForTransaction`, parallelizes `updateSplitsForTransaction`, and inserts `newTx` directly via `insertCreatedTransaction`. `AnalyticsPage` short-circuits when `!isActive` and parallelizes refreshes via `Future.wait`. `RoundedDismissible` isolates drag progress with `ValueNotifier`. Forms scope keystroke rebuilds with `ListenableBuilder` via shared `HeroAmountInputCard`/`StickySubmitBar`.
+The current activity page, partner picker and privacy helper use `SupabaseConfig.client` directly. Treat these as existing exceptions. Keep new network operations in services and expose them through ViewModels.
+
+## Security and privacy checks
+
+- Use `SplitExpenseModel.canManage(currentUserId)` for split controls. A missing creator or signed-out user has no write access. Preserve `created_by` in selects, copies and serialization. Never infer ownership from who paid.
+- Enforce ownership before optimistic changes, linked transaction updates, group replacement, swipe actions and bulk settlement. Keep the restrictive creator policies alongside participant and non-anonymous policies. Reject mixed-owner group edits in full.
+- Call `PrivacyMode.watch(context)` where displayed amounts must rebuild. Use `CurrencyFormatter` for currency, mask raw amount inputs and calculator previews, and keep PDF export blocked while privacy mode is enabled. Never replace stored amounts with masked text.
+- Keep activity rows read-only for clients. Filter individual history by both `kind` and `item_id`. Never log passwords, tokens or account email values. Preserve the event audience when participants change.
+- Run `flutter analyze` and `flutter test`. Regression tests include `test/split_sync_test.dart` and `test/privacy_activity_test.dart`. For policy changes, test creator, participant, unrelated and anonymous sessions in a development database. Verify both payer directions, rejected writes, history isolation and rate limits.
+- Review the [permission audit](../supabase/SECURITY_AUDIT.md) and [migration history](../supabase/migrations/) before modifying policies or triggers. Add a forward migration for deployed changes.
 
 ---
 
@@ -44,12 +53,12 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
   - Merged seamlessly into `SplitViewModel.profiles` (cached `_combinedProfilesCache`) alongside remote Supabase profiles, and enriched into split records inside `DatabaseService._enrichSplitsWithProfiles()`.
   - Can be renamed (`SplitViewModel.updateCustomProfile`, which also refreshes cached split display names) or deleted directly from `UserSplitDetailPage` via the top-right `AppBar` actions.
   - Foreign key constraints on `split_expenses.borrower_id` and `payer_id` to `auth.users(id)` were dropped on Supabase to allow custom friend UUIDs.
-- **Edit Split Expense & Multi-Person Group Resolution**: `AddSplitPage` supports editing existing splits (`widget.splitExpense != null`), loading splits and transactions if needed, initializing `_paymentMethod` from the linked personal transaction (`TransactionViewModel.findMatchingSplitTransaction`), capturing `_initialSisterSplitIds` on load, and resolving all sister splits (`SplitViewModel.getSisterSplits`) for the bill to load all sharing participants, their custom amounts/percentages/shares, and who paid. Saving edits updates the entire split group via `SplitViewModel.updateSplitExpenseGroup` (preserving `settled` status when a participant's share amount is unchanged) and syncs with the personal transaction. When editing a linked transaction from `AddTransactionPage`, `previousTransaction` is passed to `SplitViewModel.updateSplitsForTransaction` so all linked splits stay matched and updated even when description, amount, or date change.
+- **Edit Split Expense & Multi-Person Group Resolution**: `AddSplitPage` supports editing existing splits (`widget.splitExpense != null`), loading splits and transactions if needed, initializing `_paymentMethod` from the linked personal transaction (`TransactionViewModel.findMatchingSplitTransaction`), capturing `_initialSisterSplitIds` on load, and resolving all sister splits (`SplitViewModel.getSisterSplits`) for the bill to load all sharing participants, their custom amounts/percentages/shares, and who paid. Saving edits updates the entire split group via `SplitViewModel.updateSplitExpenseGroup` (preserving settlement when the payer stays the same and the share changes by less than ₹0.05) and syncs with the personal transaction. When editing a linked transaction from `AddTransactionPage`, `previousTransaction` is passed to `SplitViewModel.updateSplitsForTransaction` so all linked splits stay matched and updated even when description, amount, or date change.
 - **Friend Detail Screen (`UserSplitDetailPage`)**: Dedicated view for shared expenses timeline with a friend, resolving `currentPartner` dynamically from `SplitViewModel.profiles`, net friend balance summary, custom friend rename and deletion, pull-to-refresh (`forceRefresh: true`), and a unified **Settle Up** confirmation modal.
-- **Settle Up Logic**: Both lenders (payers) and debtors (borrowers) can settle up. Settling up resolves all pending split shares between friends:
+- **Settle Up** requires a nonzero balance and creator access to every pending share with that partner. When ownership is mixed, each creator can settle their own shares individually.
   - Lender receives money: logs `income` settlement transaction ("Settlement from Friend").
   - Debtor pays back: logs `expense` settlement transaction ("Settlement to Friend").
-  - **Cross-User Backend Sync Trigger (`trg_split_expense_settlement`)**: Attached to `split_expenses.status`. Whenever a user settles a shared expense on their device, the `SECURITY DEFINER` trigger automatically generates the counterpart settlement transaction (`income` for the lender, or `expense` for the borrower) under the counterpart user's `user_id` with their profile display name. On status reversal (`pending`), the trigger cleanly removes the generated settlement transaction.
+  - The settlement trigger creates a counterpart transaction for a registered partner. Reopening or deleting a split removes only the transaction linked through `tracker_private.settlements`. Legacy settlements without a link remain untouched.
 - **Hide / Unhide Friends**: Hide friends via the top-right `AppBar` action on the friend detail screen.
   - Persisted locally via `SharedPreferences` (`hidden_friend_ids_<uid>`, with fallback read from legacy `hidden_friend_ids`).
   - Hidden friends are excluded from the `AddSplitPage` partner dropdown list.
@@ -73,12 +82,12 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
   - Borrower splits render the amber/orange `Icons.call_split_rounded` split icon in an amber/orange tinted container (or grey `Icons.check_circle_outline_rounded` when settled). Payer split expenses (`Split: ...`) also render the `Icons.call_split_rounded` split icon but in red like standard expenses since the money was paid out-of-pocket.
   - Trailing column displaying a `[ You Owe ]` badge (or `[ Settled ]`) without a minus sign (`-`), rendered in amber/orange (`₹XX.XX`).
   - Subtitle format: `${category} • ${payer} paid ₹${totalAmount}` to clearly state who paid the bill (the title omits the partner name to avoid redundancy with the subtitle).
-  - Tapping opens `AddSplitPage` in edit mode; swiping provides a confirmation dialog ("Delete Split Expense") and calls `SplitViewModel.deleteSplitExpense`.
+  - Tapping opens the split editor for the creator and read-only details for other participants. Both can open edit history.
 - **Swipe Gestures (`RoundedDismissible`)**: All swipeable transaction and split cards use `lib/widgets/rounded_dismissible.dart` (`ClipRRect` + `Stack` + `Positioned.fill` 1px-inset backdrop) to eliminate white corner wedges and border bleed, with drag-progress icon fade/slide/scale animations and a threshold haptic tick (`AppHaptics.selectionClick`):
   - **Settings Toggle**: Users can enable or disable swipe gestures under **Settings → Preferences → Swipe Gestures** (default `true`, persisted via `ThemeViewModel.swipeGesturesEnabled` / `SharedPreferences` key `'swipe_gestures_enabled'`). `RoundedDismissible` exposes an `enabled` boolean parameter (default `true`) that omits the `Dismissible` wrapper and returns the padded child when `false`, keeping the widget pure-UI; both `TransactionListView` and `UserSplitDetailPage` pass `context.select<ThemeViewModel, bool>((vm) => vm.swipeGesturesEnabled)`.
   - **Swipe Left (`endToStart`)**: Delete with `showAppConfirmDialog` confirmation.
   - **Swipe Right (`startToEnd`) on regular personal transactions**: Duplicate for Today (`TransactionViewModel.duplicateTransactionForToday`) with confirmation dialog and `UNDO` snackbar. Disabled on payer `Split:` personal transactions to avoid orphaned headers.
-  - **Swipe Right (`startToEnd`) on borrower split tiles (`TransactionListView`) & split tiles (`UserSplitDetailPage`)**: Mark as Settled / Mark as Pending (`SplitViewModel.toggleSettled`) with confirmation dialog (green check when pending, amber undo when settled).
+  - **Swipe Right (`startToEnd`) on borrower split tiles (`TransactionListView`) & split tiles (`UserSplitDetailPage`)**: Only the creator can mark a share settled or pending (`SplitViewModel.toggleSettled`) with confirmation dialog (green check when pending, amber undo when settled).
 - **Transaction Type Filter - Split & Unified Filter/Export Sheets**: `filter_bottom_sheet.dart` and `export_pdf_bottom_sheet.dart` share a unified Material 3 layout matching `AddTransactionPage`:
   - `primaryContainer` icon badge header with `Divider(height: 20)` and uppercase micro-labels (`TRANSACTION TYPE`, `PAYMENT METHOD`, `CATEGORY`, `DATE RANGE`).
   - `SegmentedButton` controls for **Transaction Type** (`All`, `Expense`, `Income`, `Split`) and **Payment Method** (`All`, `UPI`, `Cash`) styled with `AppSemanticColors` (`semantics.expense`, `semantics.income`, `semantics.upi`, `semantics.cash`, `semantics.cardBorder`).
@@ -91,11 +100,11 @@ This project is built using a clean, modern **MVVM (Model-View-ViewModel) + Serv
 - **Bidirectional Split & Personal Transaction Sync**:
   - Editing or deleting a split expense from `AddSplitPage` or `UserSplitDetailPage` automatically updates or deletes the corresponding personal transaction.
   - Editing or deleting a split transaction from `AddTransactionPage` or `TransactionListView` automatically updates or deletes the corresponding split expense in `SplitViewModel`.
-  - Tapping a split transaction from the personal transactions list automatically navigates to `AddSplitPage` in edit mode for seamless management.
+  - A matched split opens `AddSplitPage`, which checks creator access before showing the editor.
   - Both `AddSplitPage` and `AddTransactionPage` provide a top-bar Delete action with confirmation when editing existing records.
 - **Unified Screen AppBar Styling**: Clean solid AppBar backgrounds (matching `ThemeData.appBarTheme` and scaffold background) across `AddTransactionPage`, `AddSplitPage`, and `UserSplitDetailPage` without `extendBodyBehindAppBar` gradients.
 - **Amount Field Focus (`AddTransactionPage`)**: The amount `TextField` uses `autofocus: false` so opening the Add Transaction screen does not auto-open the keyboard; users tap the amount area (`_amountFocusNode.requestFocus()`) to enter an amount.
-- **App Version**: `pubspec.yaml` (`version: 1.2.0+4`) and `SettingsPage` (`'Expense Tracker v1.2.0'`) are kept in sync at `1.2.0`.
+- **App Version**: `pubspec.yaml` (`version: 1.3.0+5`) and `SettingsPage` (`'Expense Tracker v1.3.0'`) are kept in sync at `1.3.0`.
 
 ---
 
@@ -140,7 +149,7 @@ To prevent leaking raw database and HTTP network errors directly to the UI, the 
 
 ## Database Schema & PostgREST Operations
 
-All data columns map strictly between remote database fields and Flutter immutable domain models. To ensure data privacy, the Service layer incorporates **defense-in-depth security** by including `user_id` checks on all operations modifying or deleting data.
+Use owner filters on personal data and creator filters on split mutations. Supabase row-level security (RLS) is the final permission check.
 
 ### 1. `transactions` Table
 
@@ -166,8 +175,9 @@ All data columns map strictly between remote database fields and Flutter immutab
 ### 3. `split_expenses` Table
 
 - `id`: UUID (Primary Key)
-- `payer_id`: UUID (Foreign Key to `profiles.id`)
-- `borrower_id`: UUID (Foreign Key to `profiles.id`)
+- `created_by` is a required UUID that defaults to `auth.uid()`.
+- `payer_id` is a registered or custom friend UUID.
+- `borrower_id` is a registered or custom friend UUID.
 - `amount`: Numeric (Per-person share amount)
 - `total_amount`: Numeric (Total bill amount)
 - `description`: Text
@@ -183,12 +193,18 @@ All data columns map strictly between remote database fields and Flutter immutab
 - `name`: Text (Optional display name)
 - `created_at`: Timestamptz
 
-### 5. Indexes, RLS, Constraints, RPCs & Trigger Hardening
+### 5. Friends, history and private tables
+
+- `custom_friends` stores owner-scoped unregistered contacts. Use `find_split_partner` for exact verified email lookup outside the existing partner list.
+- `activity_events` stores the actor, audience, timestamp, action and expense snapshots. Account events contain event types only. `record_privacy_mode` records the signed-in caller’s preference changes.
+- `tracker_private.limits` holds rolling counters. `tracker_private.settlements` links generated counterpart payments to splits. Keep both tables inaccessible to clients.
+
+### 6. Indexes, RLS, Constraints, RPCs & Trigger Hardening
 
 - **Indexes**: `transactions` on `(user_id, transaction_date DESC)` (`idx_transactions_user_date`), `split_expenses` on `(payer_id, expense_date DESC)` (`idx_split_expenses_payer_date`) and `(borrower_id, expense_date DESC)` (`idx_split_expenses_borrower_date`), `custom_friends` on `(user_id, name)` (`idx_custom_friends_user_name`), and `categories` on `(user_id, order_index)` (`idx_categories_user_order`).
-- **RLS Optimization & Security**: All `profiles`, `transactions`, `categories`, `custom_friends`, and `split_expenses` policies wrap `auth.uid()` and `auth.jwt()` in `(SELECT ...)` for single-initplan evaluation, exclude anonymous JWTs (`COALESCE(((SELECT auth.jwt())->>'is_anonymous')::boolean, false) = false`), and include `WITH CHECK` on all `UPDATE` policies. All table grants are revoked from `anon`, and `TRUNCATE, TRIGGER, REFERENCES` are revoked from `authenticated`.
+- **RLS** restricts personal tables to their owner, split reads to participants and split writes to the creator. Profile reads are limited to the current account and existing partners. Keep authenticated anonymous sessions excluded.
 - **Integrity Constraints**: `transactions` enforces `amount > 0` and `payment_method IN ('upi', 'cash')`; `split_expenses` enforces `status IN ('pending', 'settled')`, `amount > 0 AND total_amount > 0 AND amount <= total_amount`, and `payer_id <> borrower_id`; `categories.user_id`, `order_index`, and `created_at` are `NOT NULL`.
-- **Atomic RPCs (`SECURITY INVOKER`, `search_path = ''`)**: `public.reorder_categories(uuid[])` updates category sort order safely for the signed-in user; `public.replace_split_group(uuid[], jsonb)` atomically replaces sister splits and preserves `'settled'` status for unchanged shares in a single transaction.
+- **Atomic RPCs** run with caller permissions. `reorder_categories` updates the caller’s categories. `replace_split_group` locks and checks all requested rows, updates matching pairs in place, inserts new pairs and deletes removed pairs. A payer change or share difference of at least ₹0.05 resets settlement.
 - **Function Security**: Both `handle_new_user()` and `handle_split_expense_settlement()` run with `SET search_path TO ''` and `public.` schema qualifiers, and `EXECUTE` on both is revoked from `PUBLIC`, `anon`, and `authenticated`.
 
 ---
@@ -238,15 +254,8 @@ All data columns map strictly between remote database fields and Flutter immutab
 
 ## Releasing & Builds
 
-To release a new version of the app on GitHub:
-
-1. Build the release APK:
-   ```bash
-   flutter build apk
-   ```
-   _Note: Android release builds automatically run with R8 Full Mode (`android.enableR8.fullMode=true`), code minification, and resource shrinking using rules in `android/app/proguard-rules.pro`._
-2. Recreate the release and upload the new APK using the provided script:
-   ```bash
-   bun scripts/recreate_release.js
-   ```
-   _Note: The script automatically handles deleting the old release, creating the new release, and uploading the newly generated APK. The git tag `v1.0.0` should be recreated/pushed to match the latest release commit before running._
+1. Increment the version and build number in `pubspec.yaml`. Sync the Settings footer, README and version reference in this guide.
+2. Run `flutter analyze`, `flutter test` and `flutter build apk --release`.
+3. Verify the version and signing certificate of `build/app/outputs/flutter-apk/app-release.apk` against the intended version and previous release signer. The current Android release configuration uses the debug signing key.
+4. When publication is authorized, push the release commit to `master`. Create a fresh version tag and publish the APK with GitHub CLI using `gh release create <tag> build/app/outputs/flutter-apk/app-release.apk --target <commit-sha> --title <tag> --notes-file <notes-file>`.
+5. Confirm the published tag points to the release commit and the APK digest matches the local build. Preserve previous tags and releases.

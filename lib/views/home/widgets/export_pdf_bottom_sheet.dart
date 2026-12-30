@@ -1,3 +1,4 @@
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +15,16 @@ import 'filter_bottom_sheet.dart';
 
 /// Bottom sheet dialog allowing users to configure filters and export transactions to PDF.
 void showExportPdfBottomSheet(BuildContext context) {
+  if (PrivacyMode.enabled) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Turn off privacy mode to export a statement with amounts.',
+        ),
+      ),
+    );
+    return;
+  }
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -248,6 +259,7 @@ class _ExportPdfSheetState extends State<_ExportPdfSheet> {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final semantics = AppSemanticColors.of(context);

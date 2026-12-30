@@ -1,7 +1,10 @@
 import 'package:intl/intl.dart';
 
+import 'privacy_mode.dart';
+
 /// Pure Dart currency formatting helper using Indian numbering (`en_IN`).
 abstract final class CurrencyFormatter {
+  static const masked = '₹ ••••••';
   static final NumberFormat _inDecimals = NumberFormat.currency(
     locale: 'en_IN',
     symbol: '₹',
@@ -22,6 +25,7 @@ abstract final class CurrencyFormatter {
     bool showSign = false,
     bool trimZeroDecimals = false,
   }) {
+    if (PrivacyMode.enabled) return masked;
     final absAmount = amount.abs();
     final isWhole = (absAmount - absAmount.roundToDouble()).abs() < 0.005;
     final formatted = (trimZeroDecimals && isWhole)
@@ -39,6 +43,7 @@ abstract final class CurrencyFormatter {
     required bool isIncome,
     bool trimZeroDecimals = false,
   }) {
+    if (PrivacyMode.enabled) return masked;
     final absFormatted = format(
       amount.abs(),
       trimZeroDecimals: trimZeroDecimals,
@@ -48,6 +53,7 @@ abstract final class CurrencyFormatter {
 
   /// Formats [amount] compactly using Indian units (`k`, `L`, `Cr`).
   static String formatCompact(double amount, {bool includeSymbol = true}) {
+    if (PrivacyMode.enabled) return includeSymbol ? masked : '••••••';
     final sign = amount < 0 ? '-' : '';
     final absVal = amount.abs();
     final symbol = includeSymbol ? '₹' : '';

@@ -1,3 +1,6 @@
+import '../settings/activity_page.dart';
+
+import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -23,6 +26,7 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PrivacyMode.watch(context);
     final theme = Theme.of(context);
     final semantics = AppSemanticColors.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -198,6 +202,30 @@ class SettingsPage extends StatelessWidget {
         ),
         const SizedBox(height: 24),
 
+        _buildSectionHeader(context, 'SECURITY & PRIVACY'),
+        _buildSettingsCard(
+          context: context,
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.visibility_off_outlined),
+              title: const Text('Privacy mode'),
+              subtitle: const Text('Hide amounts on this device'),
+              value: PrivacyMode.enabled,
+              onChanged: PrivacyMode.change,
+            ),
+            ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: const Text('Activity log'),
+              subtitle: const Text('Account, transactions and splits'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ActivityPage()),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
         // Preferences
         _buildSectionHeader(context, 'PREFERENCES'),
         _buildSettingsCard(
@@ -477,7 +505,7 @@ class SettingsPage extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Expense Tracker v1.2.0',
+              'Expense Tracker v1.3.0',
               style: TextStyle(fontSize: 11, color: semantics.mutedText),
             ),
           ],

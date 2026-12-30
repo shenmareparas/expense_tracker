@@ -1,3 +1,5 @@
+import '../../../app/supabase_config.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/profile.dart';
@@ -28,6 +30,50 @@ class SplitPartnerPickerSheet extends StatefulWidget {
 
 class _SplitPartnerPickerSheetState extends State<SplitPartnerPickerSheet> {
   String _searchQuery = '';
+  final _search = TextEditingController();
+  ProfileModel? _match;
+  String? _notice;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _changed(String text) {
+    setState(() {
+      _searchQuery = text;
+      _notice = null;
+      _match = null;
+      _loading = false;
+    });
+  }
+
+  Future<void> _lookup() async {
+    final query = _searchQuery;
+    if (_loading || !query.contains('@')) return;
+    setState(() => _loading = true);
+    try {
+      final rows = await SupabaseConfig.client.rpc(
+        'find_split_partner',
+        params: {'address': query.trim()},
+      ) as List;
+      if (!mounted || query != _searchQuery) return;
+      setState(() {
+        _loading = false;
+        _match = rows.isEmpty ? null : ProfileModel.fromJson(rows.first);
+        _notice = rows.isEmpty ? 'No verified account found' : null;
+      });
+    } catch (_) {
+      if (mounted && query == _searchQuery) {
+        setState(() {
+          _loading = false;
+          _notice = 'Lookup unavailable. Try again in a minute.';
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +84,9 @@ class _SplitPartnerPickerSheetState extends State<SplitPartnerPickerSheet> {
         .where((p) => !widget.splitVM.isFriendHidden(p.id))
         .toList();
 
+    if (_match != null && !allProfiles.contains(_match)) {
+      allProfiles.add(_match!);
+    }
     final filteredProfiles = _searchQuery.trim().isEmpty
         ? allProfiles
         : allProfiles.where((p) {
@@ -139,12 +188,15 @@ class _SplitPartnerPickerSheetState extends State<SplitPartnerPickerSheet> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 child: TextField(
                   decoration: InputDecoration(
-                    hintText: 'Search friends...',
+                    hintText: 'Search friends or enter full email',
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear_rounded, size: 18),
-                            onPressed: () => setState(() => _searchQuery = ''),
+                            onPressed: () {
+                              _search.clear();
+                              _changed('');
+                            },
                           )
                         : null,
                     filled: true,
@@ -162,10 +214,22 @@ class _SplitPartnerPickerSheetState extends State<SplitPartnerPickerSheet> {
                       borderSide: BorderSide.none,
                     ),
                   ),
-                  onChanged: (val) => setState(() => _searchQuery = val),
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _lookup(),
+                  onChanged: _changed,
                 ),
               ),
 
+              if (_searchQuery.contains('@') && _match == null)
+                TextButton.icon(
+                  onPressed: _loading ? null : _lookup,
+                  icon: const Icon(Icons.person_search_outlined),
+                  label: Text(
+                    _loading ? 'Searching…' : 'Find account by email',
+                  ),
+                ),
+              if (_notice != null) Text(_notice!),
               // Scrollable list (lazy SliverList.separated)
               Flexible(
                 child: CustomScrollView(

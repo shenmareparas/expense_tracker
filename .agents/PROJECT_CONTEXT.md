@@ -9,19 +9,19 @@ This document provides a high-level overview of the **Expense Tracker** Flutter 
 The Expense Tracker is a Flutter mobile application designed for personal finance tracking. It supports:
 
 - **Authentication**: Email/Password signup, login, password resetting (request link / 6-digit OTP code verification), and secure updates powered by Supabase Auth. Auth state persistence is handled via stream subscription in `AuthViewModel`.
-- **Transactions**: Full CRUD tracking of expenses and income, supporting payment methods (UPI or Cash), customizable date/time, category details, search (by amount or description), multi-filter support (transaction type with All/Income/Expense/Split, categories, payment method, date range), and inline math evaluation in the amount field (with interactive operator toolbar and live preview). Unpaid borrower split obligations appear directly in the feed styled distinctly with amber/orange split icons and a `[ You Owe ]` badge without minus signs so they are not mistaken for paid expenses, while payer split expenses display the split icon (`Icons.call_split_rounded`) in red like other paid expenses. Swipe gestures use `RoundedDismissible` with drag-progress icon animations and threshold haptic feedback: swipe left to delete (with confirmation dialog), swipe right on regular transactions to duplicate for today (with confirmation dialog and `UNDO` snackbar), and swipe right on borrower splits / friend detail split tiles to toggle settled/pending (with confirmation dialog). Swipe gestures can be toggled on or off under **Settings → Preferences → Swipe Gestures** (default on, persisted via `ThemeViewModel`).
+- **Transactions**: Full CRUD tracking of expenses and income, supporting payment methods (UPI or Cash), customizable date/time, category details, search (by amount or description), multi-filter support (transaction type with All/Income/Expense/Split, categories, payment method, date range), and inline math evaluation in the amount field (with interactive operator toolbar and live preview). Unpaid borrower split obligations appear directly in the feed styled distinctly with amber/orange split icons and a `[ You Owe ]` badge without minus signs so they are not mistaken for paid expenses, while payer split expenses display the split icon (`Icons.call_split_rounded`) in red like other paid expenses. Swipe gestures use `RoundedDismissible` with drag-progress icon animations and threshold haptic feedback: swipe left to delete (with confirmation dialog), swipe right on regular transactions to duplicate for today (with confirmation dialog and `UNDO` snackbar), and swipe right on splits you created to toggle settled/pending (with confirmation dialog). Swipe gestures can be toggled on or off under **Settings → Preferences → Swipe Gestures** (default on, persisted via `ThemeViewModel`).
 - **Split Expenses**:
   - **Overall Balance Hero Card**: Features an adaptive brand gradient harmonized with the theme's active primary color (`Color.alphaBlend` over deep obsidian in dark mode, primary indigo in light mode), rolling amount counter animation (`TweenAnimationBuilder`), dynamic visual split balance ratio bar (green vs red proportion segments), and frosted breakdown sub-cards for "You are owed" and "You owe".
   - User-wise grouped Friends list with balance indicators ("owes you ₹X", "you owe ₹Y", "settled up"). People with split expenses (prioritizing active unsettled balances and most recent split activity) are ordered above people without split expenses via `SplitViewModel.orderedPartnerProfiles`, both on `SplitPage` and in `AddSplitPage`'s partner picker.
   - Dedicated Friend Detail Page (`UserSplitDetailPage`) showing shared expense timeline, net friend balance, unified Settle Up confirmation modal, custom friend rename and deletion, and pull-to-refresh.
-  - Settle Up functionality for both lenders and debtors, automatically recording settlement transactions in personal ledger.
+  - Only the creator can edit, delete, settle or reopen a share. Other participants can view details and history. Bulk settlement requires creator access to every pending share with that friend and a nonzero balance.
   - Add, rename (`SplitViewModel.updateCustomProfile`), and delete custom (unregistered) friends stored in Supabase (`public.custom_friends`, per-user RLS), with automatic one-time migration from legacy local `SharedPreferences` keys (`custom_friend_profiles` / `custom_friend_profiles_<uid>`) on app update.
   - Hide / Unhide friend option with `SharedPreferences` persistence and low-profile expand/collapse toggle at the bottom of the split list.
   - Excludes hidden friends from the `AddSplitPage` partner selection.
   - Interactive multi-select friend picker bottom sheet with search, checkmark indicators, and batch toggles.
   - Responsive keyboard handling across bottom sheets (`SplitOptionsSheet`, `SplitPartnerPickerSheet`, `SplitPayerPickerSheet`) with pinned headers/actions and flexible scrollable bodies. `SplitPartnerPickerSheet` uses a lazy `CustomScrollView` + `SliverList.separated`, keeps its **Done** button anchored at the bottom behind the keyboard, and adds keyboard bottom inset as a trailing sliver only when `ModalRoute.of(context)?.isCurrent ?? true`.
   - Six split modes with live calculation & validation pills: `equally` (`=`), `youOweFull`, `partnerOwesFull`, `exactAmounts` (`1.23`), `percentages` (`%`), and `shares` (`===`). Exact amounts and percentage text fields include `scrollPadding` and `TextInputAction.next` for keyboard visibility.
-  - Edit existing split expenses with full multi-person group resolution (`_initialSisterSplitIds`, `settled` status preservation when shares are unchanged, `_paymentMethod` restoration from the linked personal transaction, and `previousTransaction` matching when editing linked personal transactions), pre-filling all sharing participants, exact amounts/percentages, and who paid.
+  - Creators edit existing split expenses with full multi-person group resolution (`_initialSisterSplitIds`, `settled` status preservation when payer and shares are unchanged, `_paymentMethod` restoration from the linked personal transaction, and `previousTransaction` matching when editing linked personal transactions), pre-filling all sharing participants, exact amounts/percentages, and who paid.
   - Two-section `AddSplitPage` form layout ("Transaction Details" and "Split Details") with strict form validation and inline math evaluation in the amount field.
   - Automatic integration with personal Transactions and Analytics (out-of-pocket shares logged as transactions with strict date/description matching in `getUserShareForSplitTransaction` so unrelated personal expenses are never misclassified as splits, daily header totals in `TransactionListView` computed via `SplitViewModel.calculateNetAmountForTransactions()` so each day reflects only the user's personal share while excluding settlements, borrower split obligations surfaced directly in the transaction feed with amber/orange styling and `[ You Owe ]` badge without minus signs, and settlements logged as income/expense).
   - Dedicated Split transaction type filter chip in `filter_bottom_sheet.dart` and PDF export sheet, isolating all shared obligations and payer split records while keeping `Expense` clean of unpaid splits.
@@ -30,11 +30,22 @@ The Expense Tracker is a Flutter mobile application designed for personal financ
   - Unified solid AppBar styling across all sub-screens (`AddTransactionPage`, `AddSplitPage`, `UserSplitDetailPage`).
 - **Categories**: Dynamic category management including custom names/types and drag-and-drop reordering. Protects built-in "Other" category from rename/delete/reorder.
 - **Analytics & Insights**: Interactive FL Chart dashboards (pie breakdown + daily trend bar chart), date-range filtering (`7days`, `30days`, `month`, `year`, `custom`), category filtering, and per-tab income/expense/net selection. Adaptive summary hero card gradient harmonizes with dynamic theme colors. Automatically synchronized with split expenses and personal transactions.
-- **PDF Statements & Export**: Export transaction statements as formatted PDF documents accessible from **Settings -> General -> Export Statement (PDF)**. Features custom date ranges (presets & custom picker), transaction type, payment method, category multi-filters, and live matching metrics. Allows instant **View PDF** (via `open_file`), **Share PDF** (direct system share sheet via `share_plus`), or **Save to Device Storage**. Includes safe-area top overlay status toasts (`_TopToastWidget`) and pagination support up to 200+ pages (`pw.TableHelper.fromTextArray`).
+- **PDF Statements & Export**: Export transaction statements as formatted PDF documents accessible from **Settings → Data & Export → Export Statement (PDF)**. Features custom date ranges (presets & custom picker), transaction type, payment method, category multi-filters, and live matching metrics. Allows instant **View PDF** (via `open_file`), **Share PDF** (direct system share sheet via `share_plus`), or **Save to Device Storage**. Includes safe-area top overlay status toasts (`_TopToastWidget`) and pagination support up to 200+ pages (`pw.TableHelper.fromTextArray`).
 - **Settings**: Theme (system/light/dark), dynamic system color matching (`Dynamic Colors` toggle via `dynamic_color` on Android), haptic feedback toggle, default analytics tab, custom analytics tab order, manage categories, export statements (PDF), and clear cache. All persisted via `SharedPreferences`.
 - **Aesthetics & Haptics**: Sleek, customized dark and light modes with bundled Roboto font, dynamic wallpaper & accent extraction on supported devices, rounded press highlights (`Clip.antiAlias`), and conditional haptic feedback via `AppHaptics`.
 
 ---
+
+## Security and privacy
+
+- **Ownership** — Supabase assigns `created_by` from the signed-in account. The legacy migration assigned 48 custom-friend shares to the account owner and 372 other shares to the payer. New expenses can be created by either participant.
+- **Discovery** — Existing partners and custom friends are filtered locally. The split picker calls `find_split_partner` for an exact verified email. New partners trigger a profile refresh after saving.
+- **Privacy mode** — `main.dart` loads the device preference `privacy_mode` before the first frame. The Transactions eye and Settings switch update the same `PrivacyMode` notifier. Currency labels, inputs and history respond immediately. PDF export is unavailable while masking is active. Charts still show proportions.
+- **Activity** — Settings → Security & Privacy opens `ActivityPage`. It loads 40 events at a time in descending ID order. `HistoryButton` opens the same page for one transaction or split. Database triggers record changes from deployment onward. Events persist after deletion. Only the account owner sees account events. Privacy toggles are logged on a best-effort basis.
+- **Continuity** — Group edits preserve the row ID for a participant pair even when payer and borrower switch. A replacement partner starts a new history. Settlement reversal uses the generated transaction ID. Legacy counterpart transactions without a mapping are left in place.
+- **Rolling limits** — Each account can create 10 shares per minute, including 5 with one partner, edit 20 shares and make 30 remote lookups. Status-only changes are exempt from the edit quota.
+
+The [database migrations](../supabase/migrations/) assume the original Expense Tracker schema. Apply missing migrations in order. The [security audit](../supabase/SECURITY_AUDIT.md) records access boundaries, verification and outstanding authentication settings.
 
 ## Environment Setup & Running the App
 
@@ -79,7 +90,7 @@ lib/
 ├── models/      # Immutable domain models -- no Flutter imports, no logic
 │   ├── category.dart   # CategoryModel: CRUD fields, sortWithOtherLast static helper
 │   ├── profile.dart    # ProfileModel: id, email, name, displayName getter
-│   ├── split_expense.dart # SplitExpenseModel: includes embedded payer/borrower display helpers
+│   ├── split_expense.dart # SplitExpenseModel: createdBy, canManage and participant display helpers
 │   └── transaction.dart # TransactionModel: full record with copyWith and split/settlement getters
 ├── services/    # Singleton data/auth services -- only layer touching Supabase SDK
 │   ├── auth_service.dart # AuthService: sign in/up/out, OTP, retry with exponential back-off
@@ -116,6 +127,7 @@ lib/
 │   │       └── transaction_tile.dart # Category icon row card with optional margin, cleaned split title & micro-badges
 │   ├── settings/
 │   │   ├── manage_categories_page.dart # Add/edit/delete/reorder categories with mapped icons
+│   │   ├── activity_page.dart   # Activity log, per-item history and change display
 │   │   └── settings_page.dart   # Profile header card, 1-tap theme SegmentedButton, preferences, export, sign out
 │   ├── split/
 │   │   ├── add_split_page.dart # 6 split modes (via SplitCalculator), prefill handoff from AddTransactionPage, sticky CTA
@@ -145,6 +157,7 @@ lib/
 └── utils/
     ├── avatar_colors.dart   # Deterministic M3-harmonized avatar tint pairs
     ├── category_icons.dart  # Category-to-icon and accent color mapping
+    ├── privacy_mode.dart # Device preference and inherited notifier
     ├── currency_formatter.dart # Indian numbering (en_IN), compact units (k/L/Cr), nice chart axis intervals
     ├── date_formatter.dart # DateFormatter: relative dates (Today/Yesterday)
     ├── exceptions.dart   # Typed exception hierarchy: AppException -> Data/Auth/Network/Unauth
@@ -163,17 +176,17 @@ lib/
 | Backend Database | Supabase (PostgREST API via `supabase_flutter`) |
 | Authentication | Supabase Auth (stream-based session detection in `AuthViewModel`) |
 | State Management | `Provider` package (`ChangeNotifier` + `Consumer<T>`) |
-| Local Persistence | `SharedPreferences` (settings, analytics tab order, hidden friend IDs, custom friend profiles) |
+| Local Persistence | `SharedPreferences` (settings, analytics tab order, hidden friend IDs, privacy mode) |
 | In-Memory Caching | Differentiated TTL cache + bounded LRU (5 filter keys) for transactions in `DatabaseService`: transactions & splits 2min, profiles 10min, categories 15min; `forceRefresh: true` writes back |
 | Batch API | `updateSplitExpenseStatusBatch` and `deleteSplitExpenses` replace N sequential calls with a single `inFilter` query |
-| Connectivity Guard | `connectivity_plus` + `ConnectivityChecker` -- pre-flight check in `_executeMutation()` for all write ops |
+| Connectivity Guard | `connectivity_plus` + `ConnectivityChecker` -- pre-flight check in `_executeMutation()` for DatabaseService mutations |
 | Concurrency Guard | `Completer`-based deduplication for concurrent transaction, category, split, and profile fetches |
 | Android Build Optimization | R8 full-mode shrinking, obfuscation, resource shrinking, and custom ProGuard rules |
 | Font Loading | Bundled local Roboto font (`assets/fonts/Roboto-Regular.ttf`) |
 | Charts | `fl_chart` package (pie charts + bar charts in `AnalyticsPage`) |
 | UI Component Library | `material_ui: ^1.14.0` (official decoupled Material UI with Material 3 Expressive) |
 | Batch & Atomic RPCs | `updateSplitExpenseStatusBatch`, `deleteSplitExpenses`, `reorder_categories`, `replace_split_group` |
-| MVVM Compliance | 100% -- zero `supabase_flutter` imports in Views or ViewModels; zero service imports in Views |
+| Direct client calls | `ActivityPage`, `SplitPartnerPickerSheet` and `PrivacyMode` currently access `SupabaseConfig.client` directly. See [architecture guidance](AGENTS.md). |
 
 ---
 
