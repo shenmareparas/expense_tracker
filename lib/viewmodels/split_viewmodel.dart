@@ -727,16 +727,13 @@ class SplitViewModel extends ChangeNotifier {
     SplitExpenseModel split, {
     TransactionViewModel? transactionVM,
   }) async {
-    if (!_ownsAll([split.id])) return;
     final uid = currentUserId;
-    if (uid == null) return;
-    if (split.payerId != uid && split.borrowerId != uid) return;
-
-    final newStatus = split.status == 'pending' ? 'settled' : 'pending';
     final index = _splitExpenses.indexWhere((s) => s.id == split.id);
-    if (index == -1) return;
-
+    if (uid == null || index == -1) return;
     final backup = _splitExpenses[index];
+    if (!backup.canSettle(uid) || backup.status != split.status) return;
+    split = backup;
+    final newStatus = split.status == 'pending' ? 'settled' : 'pending';
     _splitExpenses[index] = split.copyWith(status: newStatus);
     notifyListeners();
 
@@ -1310,8 +1307,20 @@ class SplitViewModel extends ChangeNotifier {
   /// Tracks the most recent settlement batch per partner so we can undo specifically those expenses.
   final Map<String, _LastSettlementRecord> _lastSettlementByPartner = {};
 
-  bool canUndoSettleUp(String partnerId) =>
-      _lastSettlementByPartner.containsKey(partnerId);
+  bool canUndoSettleUp(String partnerId) {
+    final ids = _lastSettlementByPartner[partnerId]?.settledSplitIds.toSet();
+    if (ids == null || ids.isEmpty) return false;
+    return _splitExpenses
+            .where(
+              (s) =>
+                  ids.contains(s.id) &&
+                  s.canSettle(currentUserId) &&
+                  s.borrowerId == partnerId &&
+                  s.status == 'settled',
+            )
+            .length ==
+        ids.length;
+  }
 
   Future<void> settleUpWithPartner(
     String partnerId, {
@@ -1327,23 +1336,16 @@ class SplitViewModel extends ChangeNotifier {
               (s.borrowerId == uid && s.payerId == partnerId));
     }).toList();
 
-    if (pendingSplits.isEmpty || pendingSplits.any((s) => !s.canManage(uid))) {
+    if (pendingSplits.isEmpty || pendingSplits.any((s) => !s.canSettle(uid))) {
       return;
     }
 
     final pendingSplitIds = pendingSplits.map((s) => s.id).toList();
 
-    // Calculate net balance
-    double sumOwedToUser = 0.0;
-    double sumUserOwes = 0.0;
-    for (final s in pendingSplits) {
-      if (s.payerId == uid) {
-        sumOwedToUser += s.amount;
-      } else if (s.borrowerId == uid) {
-        sumUserOwes += s.amount;
-      }
-    }
-    final netBalance = sumOwedToUser - sumUserOwes;
+    final netBalance = pendingSplits.fold<double>(
+      0,
+      (sum, s) => sum + s.amount,
+    );
 
     // Optimistically update status
     for (final s in pendingSplits) {
@@ -1403,7 +1405,7 @@ class SplitViewModel extends ChangeNotifier {
     TransactionViewModel? transactionVM,
   }) async {
     final record = _lastSettlementByPartner[partnerId];
-    if (record == null || record.settledSplitIds.isEmpty) return;
+    if (record == null || !canUndoSettleUp(partnerId)) return;
 
     final targetIds = record.settledSplitIds.toSet();
 

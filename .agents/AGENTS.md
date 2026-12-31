@@ -31,11 +31,11 @@ The current activity page, partner picker and privacy helper use `SupabaseConfig
 
 ## Security and privacy checks
 
-- Use `SplitExpenseModel.canManage(currentUserId)` for split controls. A missing creator or signed-out user has no write access. Preserve `created_by` in selects, copies and serialization. Never infer ownership from who paid.
-- Enforce ownership before optimistic changes, linked transaction updates, group replacement, swipe actions and bulk settlement. Keep the restrictive creator policies alongside participant and non-anonymous policies. Reject mixed-owner group edits in full.
+- Use `SplitExpenseModel.canManage(currentUserId)` for edits and deletion. Check `canSettle(currentUserId)` separately for settlement, reopening and undo. Preserve `created_by` in selects, copies and serialization. Never infer ownership from who paid.
+- Enforce the relevant permission before optimistic changes, linked transaction updates, group replacement, swipe actions and bulk settlement. Keep the restrictive creator policies alongside participant and non-anonymous policies. Reject mixed-owner group edits in full.
 - Call `PrivacyMode.watch(context)` where displayed amounts must rebuild. Use `CurrencyFormatter` for currency, mask raw amount inputs and calculator previews, and keep PDF export blocked while privacy mode is enabled. Never replace stored amounts with masked text.
 - Keep activity rows read-only for clients. Filter individual history by both `kind` and `item_id`. Never log passwords, tokens or account email values. Preserve the event audience when participants change.
-- Run `flutter analyze` and `flutter test`. Regression tests include `test/split_sync_test.dart` and `test/privacy_activity_test.dart`. For policy changes, test creator, participant, unrelated and anonymous sessions in a development database. Verify both payer directions, rejected writes, history isolation and rate limits.
+- Run `flutter analyze` and `flutter test`. Regression tests include `test/split_sync_test.dart`, `test/split_view_only_test.dart` and `test/privacy_activity_test.dart`. For policy changes, test creator, participant, unrelated and anonymous sessions in a development database. Verify both payer directions, rejected writes, history isolation and rate limits.
 - Review the [permission audit](../supabase/SECURITY_AUDIT.md) and [migration history](../supabase/migrations/) before modifying policies or triggers. Add a forward migration for deployed changes.
 
 ---
@@ -55,7 +55,7 @@ The current activity page, partner picker and privacy helper use `SupabaseConfig
   - Foreign key constraints on `split_expenses.borrower_id` and `payer_id` to `auth.users(id)` were dropped on Supabase to allow custom friend UUIDs.
 - **Edit Split Expense & Multi-Person Group Resolution**: `AddSplitPage` supports editing existing splits (`widget.splitExpense != null`), loading splits and transactions if needed, initializing `_paymentMethod` from the linked personal transaction (`TransactionViewModel.findMatchingSplitTransaction`), capturing `_initialSisterSplitIds` on load, and resolving all sister splits (`SplitViewModel.getSisterSplits`) for the bill to load all sharing participants, their custom amounts/percentages/shares, and who paid. Saving edits updates the entire split group via `SplitViewModel.updateSplitExpenseGroup` (preserving settlement when the payer stays the same and the share changes by less than ₹0.05) and syncs with the personal transaction. When editing a linked transaction from `AddTransactionPage`, `previousTransaction` is passed to `SplitViewModel.updateSplitsForTransaction` so all linked splits stay matched and updated even when description, amount, or date change.
 - **Friend Detail Screen (`UserSplitDetailPage`)**: Dedicated view for shared expenses timeline with a friend, resolving `currentPartner` dynamically from `SplitViewModel.profiles`, net friend balance summary, custom friend rename and deletion, pull-to-refresh (`forceRefresh: true`), and a unified **Settle Up** confirmation modal.
-- **Settle Up** requires a nonzero balance and creator access to every pending share with that partner. When ownership is mixed, each creator can settle their own shares individually.
+- **Settle Up** requires a nonzero balance and the same signed-in payer on every pending share with that partner. For mixed directions each payer settles individual shares.
   - Lender receives money: logs `income` settlement transaction ("Settlement from Friend").
   - Debtor pays back: logs `expense` settlement transaction ("Settlement to Friend").
   - The settlement trigger creates a counterpart transaction for a registered partner. Reopening or deleting a split removes only the transaction linked through `tracker_private.settlements`. Legacy settlements without a link remain untouched.
@@ -82,12 +82,13 @@ The current activity page, partner picker and privacy helper use `SupabaseConfig
   - Borrower splits render the amber/orange `Icons.call_split_rounded` split icon in an amber/orange tinted container (or grey `Icons.check_circle_outline_rounded` when settled). Payer split expenses (`Split: ...`) also render the `Icons.call_split_rounded` split icon but in red like standard expenses since the money was paid out-of-pocket.
   - Trailing column displaying a `[ You Owe ]` badge (or `[ Settled ]`) without a minus sign (`-`), rendered in amber/orange (`₹XX.XX`).
   - Subtitle format: `${category} • ${payer} paid ₹${totalAmount}` to clearly state who paid the bill (the title omits the partner name to avoid redundancy with the subtitle).
+  - Keep `AddSplitPage._buildDetails` free of editable controls. Use stored amounts, respect privacy mode and retain the history action. A payer who did not create the bill can still settle from the friend timeline. Gate the two swipe directions independently with `allowDelete` and `onSwipeRight`.
   - Tapping opens the split editor for the creator and read-only details for other participants. Both can open edit history.
 - **Swipe Gestures (`RoundedDismissible`)**: All swipeable transaction and split cards use `lib/widgets/rounded_dismissible.dart` (`ClipRRect` + `Stack` + `Positioned.fill` 1px-inset backdrop) to eliminate white corner wedges and border bleed, with drag-progress icon fade/slide/scale animations and a threshold haptic tick (`AppHaptics.selectionClick`):
   - **Settings Toggle**: Users can enable or disable swipe gestures under **Settings → Preferences → Swipe Gestures** (default `true`, persisted via `ThemeViewModel.swipeGesturesEnabled` / `SharedPreferences` key `'swipe_gestures_enabled'`). `RoundedDismissible` exposes an `enabled` boolean parameter (default `true`) that omits the `Dismissible` wrapper and returns the padded child when `false`, keeping the widget pure-UI; both `TransactionListView` and `UserSplitDetailPage` pass `context.select<ThemeViewModel, bool>((vm) => vm.swipeGesturesEnabled)`.
   - **Swipe Left (`endToStart`)**: Delete with `showAppConfirmDialog` confirmation.
   - **Swipe Right (`startToEnd`) on regular personal transactions**: Duplicate for Today (`TransactionViewModel.duplicateTransactionForToday`) with confirmation dialog and `UNDO` snackbar. Disabled on payer `Split:` personal transactions to avoid orphaned headers.
-  - **Swipe Right (`startToEnd`) on borrower split tiles (`TransactionListView`) & split tiles (`UserSplitDetailPage`)**: Only the creator can mark a share settled or pending (`SplitViewModel.toggleSettled`) with confirmation dialog (green check when pending, amber undo when settled).
+  - **Swipe Right (`startToEnd`) on payer split tiles (`UserSplitDetailPage`)**: Only the payer can mark a share settled or pending (`SplitViewModel.toggleSettled`) with confirmation dialog (green check when pending, amber undo when settled).
 - **Transaction Type Filter - Split & Unified Filter/Export Sheets**: `filter_bottom_sheet.dart` and `export_pdf_bottom_sheet.dart` share a unified Material 3 layout matching `AddTransactionPage`:
   - `primaryContainer` icon badge header with `Divider(height: 20)` and uppercase micro-labels (`TRANSACTION TYPE`, `PAYMENT METHOD`, `CATEGORY`, `DATE RANGE`).
   - `SegmentedButton` controls for **Transaction Type** (`All`, `Expense`, `Income`, `Split`) and **Payment Method** (`All`, `UPI`, `Cash`) styled with `AppSemanticColors` (`semantics.expense`, `semantics.income`, `semantics.upi`, `semantics.cash`, `semantics.cardBorder`).
@@ -104,7 +105,7 @@ The current activity page, partner picker and privacy helper use `SupabaseConfig
   - Both `AddSplitPage` and `AddTransactionPage` provide a top-bar Delete action with confirmation when editing existing records.
 - **Unified Screen AppBar Styling**: Clean solid AppBar backgrounds (matching `ThemeData.appBarTheme` and scaffold background) across `AddTransactionPage`, `AddSplitPage`, and `UserSplitDetailPage` without `extendBodyBehindAppBar` gradients.
 - **Amount Field Focus (`AddTransactionPage`)**: The amount `TextField` uses `autofocus: false` so opening the Add Transaction screen does not auto-open the keyboard; users tap the amount area (`_amountFocusNode.requestFocus()`) to enter an amount.
-- **App Version**: `pubspec.yaml` (`version: 1.3.0+5`) and `SettingsPage` (`'Expense Tracker v1.3.0'`) are kept in sync at `1.3.0`.
+- **App Version**: `pubspec.yaml` (`version: 1.3.0+6`) and `SettingsPage` (`'Expense Tracker v1.3.0'`) are kept in sync at `1.3.0`.
 
 ---
 
@@ -118,9 +119,7 @@ The current activity page, partner picker and privacy helper use `SupabaseConfig
 - **Bounded LRU Transaction Cache**: The transaction cache holds up to 5 filter keys (`_maxTransactionCacheEntries = 5`) in a recency-ordered map keyed by query filters (`type`, `categories` list, `paymentMethod`, `startDate`, `endDate`, `limit`, `offset`) so Home all-time, Analytics ranges, and PDF exports do not evict each other. Force refreshes (`forceRefresh: true`) always write fresh results back into the cache.
 - **Invalidation**: All mutation operations (add, edit, delete, reorder, settle up) explicitly call `_invalidateTransactionCache()`, `_invalidateCategoryCache()`, or `_invalidateSplitCache()` to guarantee immediate data updates in the UI.
 - **Profiles Cache Reuse**: `getSplitExpenses()`, `addCustomMultipleSplitExpenses()`, and `updateSplitExpense()` share `_enrichSplitsWithProfiles()`, which calls `getProfiles(forceRefresh: false)` to enrich split records, eliminating redundant `SELECT *` round-trips.
-- **Batch API Calls**: Two methods reduce N sequential round-trips to a single `inFilter` call:
-  - `updateSplitExpenseStatusBatch(ids, status)` -- used by `settleUpWithPartner()` and `undoLastSettleUp()` to update pending/settled splits in one shot.
-  - `deleteSplitExpenses(ids)` -- used by `updateSplitExpenseGroup()` and `SplitViewModel.deleteSplitExpenseGroup()` (including `AddSplitPage._confirmDelete`) to delete split records in one shot.
+- **Batch API calls** — Single and bulk settlement use `set_split_status(p_ids, p_status)`. A stale or unauthorized share rolls back the entire batch. Keep creator-filtered deletion in `deleteSplitExpenses` and group editing in `replace_split_group`.
 - **Request Deduplication**: Concurrency guards using `_ongoingTransactionFetches` (keyed by `filterKey`), `_ongoingCategoriesFetch`, `_ongoingSplitFetch`, and `_ongoingProfilesFetch` (via the `Completer` pattern) prevent concurrent callers from spawning duplicate identical network requests.
 - **Pull-to-Refresh Force Bypass**: Pulling down to refresh on the home feed, split feed (`SplitPage`), or friend detail page (`UserSplitDetailPage`) passes `forceRefresh: true` to bypass TTL caches and pull fresh data from Supabase.
 - **Connectivity Pre-Check on Writes**: All write operations in `DatabaseService` call `_executeMutation()` instead of `_execute()`. `_executeMutation` first calls `ConnectivityChecker.isConnected()` (via `connectivity_plus`) and throws `NetworkException` immediately if no interface is active. Read operations use `_execute()` directly since the in-memory cache usually satisfies them without hitting the network.
@@ -149,7 +148,7 @@ To prevent leaking raw database and HTTP network errors directly to the UI, the 
 
 ## Database Schema & PostgREST Operations
 
-Use owner filters on personal data and creator filters on split mutations. Supabase row-level security (RLS) is the final permission check.
+Use owner filters on personal data and creator filters on edits and deletes. Use `set_split_status` for payer-only status changes. Supabase row-level security (RLS) is the final permission check.
 
 ### 1. `transactions` Table
 
@@ -202,7 +201,7 @@ Use owner filters on personal data and creator filters on split mutations. Supab
 ### 6. Indexes, RLS, Constraints, RPCs & Trigger Hardening
 
 - **Indexes**: `transactions` on `(user_id, transaction_date DESC)` (`idx_transactions_user_date`), `split_expenses` on `(payer_id, expense_date DESC)` (`idx_split_expenses_payer_date`) and `(borrower_id, expense_date DESC)` (`idx_split_expenses_borrower_date`), `custom_friends` on `(user_id, name)` (`idx_custom_friends_user_name`), and `categories` on `(user_id, order_index)` (`idx_categories_user_order`).
-- **RLS** restricts personal tables to their owner, split reads to participants and split writes to the creator. Profile reads are limited to the current account and existing partners. Keep authenticated anonymous sessions excluded.
+- **RLS** restricts personal tables to their owner, split reads to participants and updates to the creator or payer. The guard trigger limits non-creator payers to status changes and prevents non-payers from changing status. Profile reads are limited to the current account and existing partners. Keep authenticated anonymous sessions excluded.
 - **Integrity Constraints**: `transactions` enforces `amount > 0` and `payment_method IN ('upi', 'cash')`; `split_expenses` enforces `status IN ('pending', 'settled')`, `amount > 0 AND total_amount > 0 AND amount <= total_amount`, and `payer_id <> borrower_id`; `categories.user_id`, `order_index`, and `created_at` are `NOT NULL`.
 - **Atomic RPCs** run with caller permissions. `reorder_categories` updates the caller’s categories. `replace_split_group` locks and checks all requested rows, updates matching pairs in place, inserts new pairs and deletes removed pairs. A payer change or share difference of at least ₹0.05 resets settlement.
 - **Function Security**: Both `handle_new_user()` and `handle_split_expense_settlement()` run with `SET search_path TO ''` and `public.` schema qualifiers, and `EXECUTE` on both is revoked from `PUBLIC`, `anon`, and `authenticated`.
@@ -259,3 +258,5 @@ Use owner filters on personal data and creator filters on split mutations. Supab
 3. Verify the version and signing certificate of `build/app/outputs/flutter-apk/app-release.apk` against the intended version and previous release signer. The current Android release configuration uses the debug signing key.
 4. When publication is authorized, push the release commit to `master`. Create a fresh version tag and publish the APK with GitHub CLI using `gh release create <tag> build/app/outputs/flutter-apk/app-release.apk --target <commit-sha> --title <tag> --notes-file <notes-file>`.
 5. Confirm the published tag points to the release commit and the APK digest matches the local build. Preserve previous tags and releases.
+
+When the user explicitly requests a replacement release, keep the public version, increment the build number and verify the previous signer. Update the existing GitHub release in place. Check the old tag target before moving it with an explicit lease and verify the new APK digest afterward.

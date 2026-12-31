@@ -912,22 +912,7 @@ class DatabaseService {
   Future<void> updateSplitExpenseStatus({
     required String id,
     required String status,
-  }) async {
-    return _executeMutation(() async {
-      final userId = _supabase.auth.currentUser?.id;
-      if (userId == null) throw const UnauthenticatedException();
-
-      await _supabase
-          .from('split_expenses')
-          .update({'status': status})
-          .eq('id', id)
-          .eq('created_by', userId)
-          .select('id')
-          .single();
-
-      _invalidateSplitCache();
-    });
-  }
+  }) => updateSplitExpenseStatusBatch(ids: [id], status: status);
 
   Future<void> deleteSplitExpense(String id) async {
     return _executeMutation(() async {
@@ -980,12 +965,10 @@ class DatabaseService {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) throw const UnauthenticatedException();
 
-      await _supabase
-          .from('split_expenses')
-          .update({'status': status})
-          .inFilter('id', ids)
-          .eq('created_by', userId);
-
+      await _supabase.rpc(
+        'set_split_status',
+        params: {'p_ids': ids, 'p_status': status},
+      );
       _invalidateSplitCache();
     });
   }

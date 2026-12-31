@@ -444,7 +444,6 @@ class _TransactionListViewState extends State<TransactionListView> {
   }) {
     final isBorrowerSplit = t.isBorrowerSplit;
     final isPayerSplit = t.isPayerSplit;
-    final isSettled = isBorrowerSplit && borrowerSplit?.status == 'settled';
     final semantics = AppSemanticColors.of(context);
     final theme = Theme.of(context);
 
@@ -452,41 +451,7 @@ class _TransactionListViewState extends State<TransactionListView> {
     final IconData? swipeRightIcon;
     final Future<void> Function()? onSwipeRight;
 
-    if (isBorrowerSplit && borrowerSplit != null) {
-      swipeRightColor = isSettled ? semantics.warning : semantics.income;
-      swipeRightIcon = isSettled
-          ? Icons.undo_rounded
-          : Icons.check_circle_outline_rounded;
-      onSwipeRight = () async {
-        final confirm = await showAppConfirmDialog(
-          context: context,
-          title: isSettled ? 'Mark as Pending?' : 'Mark as Settled?',
-          message: isSettled
-              ? 'Revert "${borrowerSplit.description}" back to pending?'
-              : 'Mark "${borrowerSplit.description}" as settled?',
-          icon: isSettled
-              ? Icons.undo_rounded
-              : Icons.check_circle_outline_rounded,
-          accentColor: isSettled ? semantics.warning : semantics.income,
-          confirmLabel: isSettled ? 'Mark Pending' : 'Mark Settled',
-        );
-        if (!confirm || !context.mounted) return;
-        final splitVM = context.read<SplitViewModel>();
-        await splitVM.toggleSettled(borrowerSplit, transactionVM: viewModel);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                isSettled
-                    ? 'Marked "${borrowerSplit.description}" as pending'
-                    : 'Marked "${borrowerSplit.description}" as settled',
-              ),
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-      };
-    } else if (!isPayerSplit && !isBorrowerSplit) {
+    if (!isPayerSplit && !isBorrowerSplit) {
       swipeRightColor = theme.colorScheme.primary;
       swipeRightIcon = Icons.copy_rounded;
       onSwipeRight = () async {

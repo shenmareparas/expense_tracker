@@ -9,6 +9,7 @@ import '../../models/profile.dart';
 import '../../models/split_expense.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/avatar_colors.dart';
+import '../../utils/category_icons.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/haptics.dart';
 import '../../utils/math_evaluator.dart';
@@ -905,59 +906,8 @@ class _AddSplitPageState extends State<AddSplitPage> {
     final isDark = theme.brightness == Brightness.dark;
     final split = widget.splitExpense;
     final uid = context.watch<SplitViewModel>().currentUserId;
-    if (split != null && !split.canManage(uid)) {
-      final date = split.expenseDate.toLocal();
-      final locale = MaterialLocalizations.of(context);
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Split Expense'),
-          actions: [HistoryButton(kind: 'split', id: split.id)],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const ListTile(
-              leading: Icon(Icons.lock_outline),
-              title: Text('View only'),
-              subtitle: Text(
-                'Only the person who added this expense can change it.',
-              ),
-            ),
-            ListTile(
-              title: Text(split.description),
-              subtitle: Text(split.category),
-              trailing: Text(
-                CurrencyFormatter.format(split.totalAmount),
-                style: theme.textTheme.titleLarge,
-              ),
-            ),
-            ListTile(
-              title: const Text('Paid by'),
-              subtitle: Text(split.payerId == uid ? 'You' : split.displayPayer),
-            ),
-            ListTile(
-              title: Text(
-                split.borrowerId == uid
-                    ? 'Your share'
-                    : "${split.displayBorrower}’s share",
-              ),
-              trailing: Text(CurrencyFormatter.format(split.amount)),
-            ),
-            ListTile(
-              title: const Text('Date and time'),
-              subtitle: Text(
-                '${locale.formatMediumDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}',
-              ),
-            ),
-            ListTile(
-              title: const Text('Status'),
-              trailing: Text(split.status == 'settled' ? 'Settled' : 'Pending'),
-            ),
-          ],
-        ),
-      );
-    }
-    final isEditing = split != null;
+    final readOnly = split != null && !split.canManage(uid);
+    final isEditing = split != null && !readOnly;
     final accentColor = theme.colorScheme.primary;
 
     return Scaffold(
@@ -967,7 +917,7 @@ class _AddSplitPageState extends State<AddSplitPage> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
-          if (isEditing) HistoryButton(kind: 'split', id: split.id),
+          if (split != null) HistoryButton(kind: 'split', id: split.id),
           if (isEditing)
             IconButton(
               icon: Icon(
@@ -979,154 +929,351 @@ class _AddSplitPageState extends State<AddSplitPage> {
             ),
         ],
       ),
-      body: Consumer2<CategoryViewModel, SplitViewModel>(
-        builder: (context, categoryVM, splitVM, child) {
-          final isSaving = splitVM.isSaving;
-          final categories = categoryVM.expenseCategories;
+      body: readOnly
+          ? _buildDetails(context, split, uid)
+          : Consumer2<CategoryViewModel, SplitViewModel>(
+              builder: (context, categoryVM, splitVM, child) {
+                final isSaving = splitVM.isSaving;
+                final categories = categoryVM.expenseCategories;
 
-          return Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                return Column(
                   children: [
-                    // 1. Participants Bar ("With you and:")
-                    _buildParticipantsBar(context, splitVM),
-                    const SizedBox(height: 16),
+                    Expanded(
+                      child: ListView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                        children: [
+                          // 1. Participants Bar ("With you and:")
+                          _buildParticipantsBar(context, splitVM),
+                          const SizedBox(height: 16),
 
-                    // 2. Hero always-visible ₹ Amount Card
-                    HeroAmountInputCard(
-                      controller: _amountController,
-                      focusNode: _amountFocusNode,
-                      accentColor: accentColor,
-                      onEvaluate: _evaluateAmount,
+                          // 2. Hero always-visible ₹ Amount Card
+                          HeroAmountInputCard(
+                            controller: _amountController,
+                            focusNode: _amountFocusNode,
+                            accentColor: accentColor,
+                            onEvaluate: _evaluateAmount,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // 3. Interactive Split Sentence + Net Impact Summary
+                          ListenableBuilder(
+                            listenable: _amountController,
+                            builder: (context, _) {
+                              final liveImpact = computeSplitImpactSummary(
+                                totalAmount: _totalAmount,
+                                iPaid: _iPaid,
+                                includeMeInSplit: _includeMeInSplit,
+                                currentUserName: splitVM.currentUserDisplayName,
+                                selectedPartners: _selectedPartners,
+                                payerPartner: _payerPartner,
+                                shareForMember: _getComputedShareForMember,
+                                mode: _splitMode,
+                              );
+                              return SplitSummaryCard(
+                                payerDisplayName: _payerDisplayName,
+                                splitModeSummary: _splitModeSummary,
+                                calculationSubtext: _splitCalculationSubtext,
+                                netImpactLabel: liveImpact?.label,
+                                netImpactPositive: liveImpact?.positive,
+                                onChoosePayer: _showChoosePayerSheet,
+                                onChooseSplitOptions:
+                                    _showChooseSplitOptionsSheet,
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 20),
+
+                          // 4. Description
+                          const FormSectionLabel('DESCRIPTION'),
+                          TextField(
+                            controller: _descriptionController,
+                            maxLength: 200,
+                            maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: InputDecoration(
+                              hintText: 'What was this bill for?',
+                              prefixIcon: Icon(
+                                Icons.notes_rounded,
+                                color: accentColor,
+                              ),
+                              counterText: '',
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // 5. Category chip picker
+                          const FormSectionLabel('CATEGORY'),
+                          CategoryChipPicker(
+                            categories: categories,
+                            selectedCategory: _category,
+                            onSelected: (cat) =>
+                                setState(() => _category = cat),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // 6. Payment Method
+                          const FormSectionLabel('PAYMENT METHOD'),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 'upi',
+                                label: Text('UPI'),
+                                icon: Icon(Icons.qr_code_2_rounded, size: 18),
+                              ),
+                              ButtonSegment(
+                                value: 'cash',
+                                label: Text('Cash'),
+                                icon: Icon(Icons.payments_outlined, size: 18),
+                              ),
+                            ],
+                            selected: {_paymentMethod},
+                            onSelectionChanged: (Set<String> newSelection) {
+                              AppHaptics.selectionClick(context);
+                              setState(
+                                () => _paymentMethod = newSelection.first,
+                              );
+                            },
+                            style: SegmentedButton.styleFrom(
+                              selectedBackgroundColor:
+                                  (_paymentMethod == 'cash'
+                                          ? semantics.cash
+                                          : semantics.upi)
+                                      .withValues(alpha: isDark ? 0.22 : 0.14),
+                              selectedForegroundColor: _paymentMethod == 'cash'
+                                  ? semantics.cash
+                                  : semantics.upi,
+                              side: BorderSide(color: semantics.cardBorder),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // 7. Quick Date & Time row
+                          const FormSectionLabel('DATE & TIME'),
+                          QuickDateTimeRow(
+                            selectedDate: _selectedDate,
+                            selectedTime: _selectedTime,
+                            onDateChanged: _onDateChanged,
+                            onTimeChanged: (t) =>
+                                setState(() => _selectedTime = t),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 16),
 
-                    // 3. Interactive Split Sentence + Net Impact Summary
+                    // Sticky Bottom Save Bar
                     ListenableBuilder(
-                      listenable: _amountController,
-                      builder: (context, _) {
-                        final liveImpact = computeSplitImpactSummary(
-                          totalAmount: _totalAmount,
-                          iPaid: _iPaid,
-                          includeMeInSplit: _includeMeInSplit,
-                          currentUserName: splitVM.currentUserDisplayName,
-                          selectedPartners: _selectedPartners,
-                          payerPartner: _payerPartner,
-                          shareForMember: _getComputedShareForMember,
-                          mode: _splitMode,
-                        );
-                        return SplitSummaryCard(
-                          payerDisplayName: _payerDisplayName,
-                          splitModeSummary: _splitModeSummary,
-                          calculationSubtext: _splitCalculationSubtext,
-                          netImpactLabel: liveImpact?.label,
-                          netImpactPositive: liveImpact?.positive,
-                          onChoosePayer: _showChoosePayerSheet,
-                          onChooseSplitOptions: _showChooseSplitOptionsSheet,
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 20),
-
-                    // 4. Description
-                    const FormSectionLabel('DESCRIPTION'),
-                    TextField(
-                      controller: _descriptionController,
-                      maxLength: 200,
-                      maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: 'What was this bill for?',
-                        prefixIcon: Icon(
-                          Icons.notes_rounded,
-                          color: accentColor,
-                        ),
-                        counterText: '',
+                      listenable: Listenable.merge([
+                        _amountController,
+                        _descriptionController,
+                      ]),
+                      builder: (context, _) => StickySubmitBar(
+                        onPressed: _isFormValid ? _saveEntry : null,
+                        isSaving: isSaving,
+                        icon: isEditing
+                            ? Icons.check_rounded
+                            : Icons.call_split_rounded,
+                        label: isSaving
+                            ? (isEditing ? 'Updating...' : 'Saving...')
+                            : (isEditing
+                                  ? 'Update Split Expense'
+                                  : 'Save Split Expense'),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                  ],
+                );
+              },
+            ),
+    );
+  }
 
-                    // 5. Category chip picker
-                    const FormSectionLabel('CATEGORY'),
-                    CategoryChipPicker(
-                      categories: categories,
-                      selectedCategory: _category,
-                      onSelected: (cat) => setState(() => _category = cat),
+  Widget _buildDetails(
+    BuildContext context,
+    SplitExpenseModel split,
+    String? uid,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final paid = split.canSettle(uid);
+    final partner = paid ? split.displayBorrower : split.displayPayer;
+    final settled = split.status == 'settled';
+    final statusColor = settled ? semantics.income : semantics.warning;
+    final date = split.expenseDate.toLocal();
+    final category = CategoryIcons.forCategory(split.category);
+    final outline = BoxDecoration(
+      color: colors.surface,
+      borderRadius: AppRadii.lgBorder,
+      border: Border.all(color: semantics.cardBorder),
+    );
+    Widget detail(IconData icon, String value) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: AppRadii.lgBorder,
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: colors.primary, size: 21),
+          const SizedBox(width: 12),
+          Expanded(child: Text(value, style: theme.textTheme.bodyLarge)),
+        ],
+      ),
+    );
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        children: [
+          Container(
+            decoration: outline,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                _buildAvatar(context: context, name: partner),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'You & $partner',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 15,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'View only',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.08 : 0.05,
+              ),
+              borderRadius: AppRadii.xlBorder,
+              border: Border.all(color: colors.primary.withValues(alpha: 0.16)),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  'Bill total',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    CurrencyFormatter.format(split.totalAmount),
+                    style: TextStyle(
+                      fontSize: 42,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                      color: colors.primary,
                     ),
-                    const SizedBox(height: 20),
-
-                    // 6. Payment Method
-                    const FormSectionLabel('PAYMENT METHOD'),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(
-                          value: 'upi',
-                          label: Text('UPI'),
-                          icon: Icon(Icons.qr_code_2_rounded, size: 18),
-                        ),
-                        ButtonSegment(
-                          value: 'cash',
-                          label: Text('Cash'),
-                          icon: Icon(Icons.payments_outlined, size: 18),
-                        ),
-                      ],
-                      selected: {_paymentMethod},
-                      onSelectionChanged: (Set<String> newSelection) {
-                        AppHaptics.selectionClick(context);
-                        setState(() => _paymentMethod = newSelection.first);
-                      },
-                      style: SegmentedButton.styleFrom(
-                        selectedBackgroundColor:
-                            (_paymentMethod == 'cash'
-                                    ? semantics.cash
-                                    : semantics.upi)
-                                .withValues(alpha: isDark ? 0.22 : 0.14),
-                        selectedForegroundColor: _paymentMethod == 'cash'
-                            ? semantics.cash
-                            : semantics.upi,
-                        side: BorderSide(color: semantics.cardBorder),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            decoration: outline.copyWith(borderRadius: AppRadii.xlBorder),
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Paid by ${paid ? 'you' : partner}',
+                        style: theme.textTheme.titleMedium,
                       ),
                     ),
-                    const SizedBox(height: 20),
-
-                    // 7. Quick Date & Time row
-                    const FormSectionLabel('DATE & TIME'),
-                    QuickDateTimeRow(
-                      selectedDate: _selectedDate,
-                      selectedTime: _selectedTime,
-                      onDateChanged: _onDateChanged,
-                      onTimeChanged: (t) => setState(() => _selectedTime = t),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: AppRadii.pillBorder,
+                      ),
+                      child: Text(
+                        settled ? 'Settled' : 'Pending',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: statusColor,
+                        ),
+                      ),
                     ),
                   ],
                 ),
-              ),
-
-              // Sticky Bottom Save Bar
-              ListenableBuilder(
-                listenable: Listenable.merge([
-                  _amountController,
-                  _descriptionController,
-                ]),
-                builder: (context, _) => StickySubmitBar(
-                  onPressed: _isFormValid ? _saveEntry : null,
-                  isSaving: isSaving,
-                  icon: isEditing
-                      ? Icons.check_rounded
-                      : Icons.call_split_rounded,
-                  label: isSaving
-                      ? (isEditing ? 'Updating...' : 'Saving...')
-                      : (isEditing
-                            ? 'Update Split Expense'
-                            : 'Save Split Expense'),
+                Divider(height: 30, color: semantics.cardBorder),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        paid ? "$partner’s share" : 'Your share',
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          CurrencyFormatter.format(split.amount),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: settled
+                                ? colors.onSurface
+                                : paid
+                                ? semantics.income
+                                : semantics.expense,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const FormSectionLabel('DESCRIPTION'),
+          detail(Icons.notes_rounded, split.description),
+          const SizedBox(height: 20),
+          const FormSectionLabel('CATEGORY'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Chip(
+              avatar: Icon(category.icon, color: category.color, size: 18),
+              label: Text(split.category),
+              backgroundColor: category.color.withValues(alpha: 0.12),
+              side: BorderSide.none,
+            ),
+          ),
+          const SizedBox(height: 20),
+          const FormSectionLabel('DATE & TIME'),
+          detail(
+            Icons.calendar_today_outlined,
+            '${MaterialLocalizations.of(context).formatFullDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}',
+          ),
+        ],
       ),
     );
   }

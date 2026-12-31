@@ -8,7 +8,7 @@ Reviewed the connected database on 2026-12-30. Scope includes the six public app
 | categories | Account owner | Owner, including reordering under caller permissions |
 | custom_friends | Account owner | Owner |
 | profiles | Self and current split partners | Self |
-| split_expenses | Payer and borrower | Creator must be a participant. Both old and new ownership are checked. |
+| split_expenses | Payer and borrower | Creator edits and deletes. Only the payer settles or reopens a share. The guard trigger checks old and new values. |
 | activity_events | Event audience, limited to the account or split participants | Database triggers and a constrained privacy preference function. Clients have SELECT only. |
 | tracker_private.limits | No client access | Rate limiter only |
 | tracker_private.settlements | No client access | Settlement trigger only |

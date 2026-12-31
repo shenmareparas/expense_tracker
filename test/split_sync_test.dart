@@ -50,47 +50,49 @@ class _FakeCustomFriendsDb implements DatabaseService {
 }
 
 void main() {
-  test(
-    'payer has view-only access when the borrower created the split',
-    () async {
-      final split = SplitExpenseModel(
-        id: 'bill',
-        createdBy: 'a',
-        payerId: 'b',
-        borrowerId: 'a',
-        amount: 12,
-        totalAmount: 24,
-        description: 'Lunch',
-        expenseDate: DateTime.now(),
-        createdAt: DateTime.now(),
-      );
-      final saved = SplitExpenseModel.fromJson(split.toJson()).copyWith();
-      expect(saved.canManage('a'), isTrue);
-      expect(saved.canManage('b'), isFalse);
-      expect(saved.canManage(null), isFalse);
-      final vm = SplitViewModel()
-        ..setMockData(mockUserId: 'b', splitExpenses: [saved]);
-      var changes = 0;
-      vm.addListener(() => changes++);
-      await vm.settleUpWithPartner('a');
-      await vm.toggleSettled(saved);
-      await vm.deleteSplitExpense(saved.id);
-      await vm.deleteSplitExpenseGroup([saved.id]);
-      expect(
-        await vm.updateSplitExpenseGroup(
-          oldSplitIds: [saved.id],
-          borrowerSplits: [],
-          totalAmount: 10,
-          description: 'Edit',
-          expenseDate: saved.expenseDate,
-        ),
-        isFalse,
-      );
-      expect(changes, 0);
-      expect(vm.splitExpenses.single.status, 'pending');
-      vm.dispose();
-    },
-  );
+  test('only the payer settles and only the creator edits', () async {
+    final split = SplitExpenseModel(
+      id: 'bill',
+      createdBy: 'a',
+      payerId: 'b',
+      borrowerId: 'a',
+      amount: 12,
+      totalAmount: 24,
+      description: 'Lunch',
+      expenseDate: DateTime.now(),
+      createdAt: DateTime.now(),
+    );
+    final saved = SplitExpenseModel.fromJson(split.toJson()).copyWith();
+    expect(saved.canManage('a'), isTrue);
+    expect(saved.canManage('b'), isFalse);
+    expect(saved.canManage(null), isFalse);
+    final vm = SplitViewModel()
+      ..setMockData(mockUserId: 'b', splitExpenses: [saved]);
+    var changes = 0;
+    vm.addListener(() => changes++);
+    expect(saved.canSettle('b'), isTrue);
+    expect(saved.canSettle('a'), isFalse);
+    expect(saved.canSettle(null), isFalse);
+    await vm.deleteSplitExpense(saved.id);
+    await vm.deleteSplitExpenseGroup([saved.id]);
+    expect(
+      await vm.updateSplitExpenseGroup(
+        oldSplitIds: [saved.id],
+        borrowerSplits: [],
+        totalAmount: 10,
+        description: 'Edit',
+        expenseDate: saved.expenseDate,
+      ),
+      isFalse,
+    );
+    vm.setMockData(mockUserId: 'a');
+    changes = 0;
+    await vm.settleUpWithPartner('b');
+    await vm.toggleSettled(saved);
+    expect(changes, 0);
+    expect(vm.splitExpenses.single.status, 'pending');
+    vm.dispose();
+  });
 
   group('SplitViewModel.extractSplitDescription', () {
     test(

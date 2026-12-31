@@ -7,7 +7,7 @@ import '../utils/haptics.dart';
 /// smoothly filled behind the sliding card's rounded corners and animates the
 /// action icon with drag progress and threshold haptic feedback.
 ///
-/// Always supports swipe-left ([DismissDirection.endToStart]) for deletion.
+/// When allowDelete is true, supports swipe-left ([DismissDirection.endToStart]) for deletion.
 /// When [onSwipeRight] is provided, swipe-right ([DismissDirection.startToEnd])
 /// is enabled and automatically snaps the card back into place after running.
 class RoundedDismissible extends StatefulWidget {
@@ -23,6 +23,7 @@ class RoundedDismissible extends StatefulWidget {
   final DismissDirectionCallback? onDismissed;
   final Future<void> Function()? onSwipeRight;
   final bool enabled;
+  final bool allowDelete;
 
   const RoundedDismissible({
     super.key,
@@ -38,6 +39,7 @@ class RoundedDismissible extends StatefulWidget {
     this.onDismissed,
     this.onSwipeRight,
     this.enabled = true,
+    this.allowDelete = true,
   });
 
   @override
@@ -100,11 +102,9 @@ class _RoundedDismissibleState extends State<RoundedDismissible> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) {
-      return Padding(
-        padding: widget.margin,
-        child: widget.child,
-      );
+    if (!widget.enabled ||
+        (!widget.allowDelete && widget.onSwipeRight == null)) {
+      return Padding(padding: widget.margin, child: widget.child);
     }
 
     final radius = widget.borderRadius ?? AppRadii.lgBorder;
@@ -169,7 +169,9 @@ class _RoundedDismissibleState extends State<RoundedDismissible> {
             ),
             Dismissible(
               key: widget.itemKey,
-              direction: hasRightAction
+              direction: !widget.allowDelete
+                  ? DismissDirection.startToEnd
+                  : hasRightAction
                   ? DismissDirection.horizontal
                   : DismissDirection.endToStart,
               background: const SizedBox.shrink(),

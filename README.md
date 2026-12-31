@@ -2,7 +2,7 @@
 
 A personal finance and shared expense tracking app built with Flutter and Supabase, using Provider and an MVVM architecture.
 
-**Current version:** `1.3.0` (Settings footer and `pubspec.yaml`)
+**Current version** — [v1.3.0, Android build 6](https://github.com/shenmareparas/expense_tracker/releases/tag/v1.3.0)
 
 ---
 
@@ -11,7 +11,7 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 - **Authentication**: Sign in, sign up, password reset, and OTP recovery via Supabase Auth.
 - **Transactions & Filtering**: Log income and expenses with categories, payment methods (UPI or Cash), notes, and custom dates. Search by amount or description, and filter by type (including Split), categories, payment method, or date range. Supports swipe gestures to delete or duplicate transactions for today with confirmation dialogs and undo.
 - **Inline Math Input**: Enter arithmetic expressions (`+`, `-`, `*`, `/`) directly in amount fields with a centered operations bar below the input and live calculation preview.
-- **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add cloud-synced custom friends (with automatic one-time migration of legacy local friends), hide/unhide friends, and settle splits you created.
+- **Shared Split Expenses**: Split bills with friends using 6 modes (equal, full debt/credit, exact amounts, percentages, or shares), add cloud-synced custom friends (with automatic one-time migration of legacy local friends), hide/unhide friends, and settle splits you paid for.
 - **Analytics & Charts**: Interactive category breakdowns and cash flow charts with customizable date ranges, synchronized with your personal and split expenses.
 - **Custom Categories**: Create, edit, delete, and reorder income and expense categories.
 - **PDF Statement Export**: Export filtered transaction statements as PDFs (defaulting to the last 7 days) using the same Material 3 filter sheet layout as **Filter Transactions**, to view, share, or save locally.
@@ -21,7 +21,9 @@ A personal finance and shared expense tracking app built with Flutter and Supaba
 
 ## Security and privacy
 
-- **Shared expenses** — The creator can edit, delete, settle or reopen a split, even if someone else paid. Other participants can see their shared details and history. **Settle Up** is available only when you created every pending share with that friend and the net balance is nonzero.
+- **Shared expenses** — Only the creator can edit or delete a split. Only the recorded payer can mark it settled or pending from the friend timeline. Other participants can see their shared details and history. **Settle Up** is available only when you paid for every pending share with that friend and the net balance is nonzero.
+- **View-only details** — Open a split someone else created to see the bill total, payer, share, status, description, category, date and history. The screen follows the editor layout without editable fields or save and delete actions.
+- **Mixed balances** — If you and a friend both have unpaid shares in opposite directions, settle them individually. On the friend timeline, swipe right on a share you paid for or open its menu to confirm payment. The borrower cannot confirm their own repayment.
 - **Finding friends** — Search existing friends by name or email. To add a registered partner, enter their full verified email in the split picker and tap **Find account by email**.
 - **Privacy mode** — Tap the eye on Transactions or go to **Settings → Security & Privacy**. The app remembers this device setting, masks amounts as `₹ ••••••`, obscures amount inputs and blocks PDF export. Chart shapes, percentages, notes and previously exported files remain visible.
 - **Edit history** — Tap the history icon on a transaction or split to see who changed it, when, and the previous and new values. Recording began when the activity migration was installed. Deleting an expense leaves its history in the activity log.
@@ -99,7 +101,7 @@ lib/
    flutter pub get
    ```
 
-3. Check the database schema. The [migrations](supabase/migrations/) upgrade an existing Expense Tracker database with the original tables, policies and settlement trigger. They cannot initialize an empty project. Apply any missing migrations in timestamp order, starting with creator permissions and then activity and privacy. Skip migrations already recorded in the target project.
+3. Check the database schema. The [migrations](supabase/migrations/) upgrade an existing Expense Tracker database with the original tables, policies and settlement trigger. They cannot initialize an empty project. Apply any missing migrations in timestamp order, starting with creator permissions followed by activity and privacy, then payer-only settlement. Skip migrations already recorded in the target project.
 
 4. Run the app with your project URL and client key. Never put a service-role key in the app.
 
@@ -126,7 +128,7 @@ flutter analyze
 flutter test
 ```
 
-The Flutter suite covers split ownership and privacy masking. Verify database policies separately with two test accounts in a development project. Have one account create a split paid by the other, then confirm that both can see its history and only the creator can change it.
+The Flutter suite covers split ownership and privacy masking. Verify database policies separately with two test accounts in a development project. Have one account create a split paid by the other, then confirm that both can see its history. Check that only the creator can edit or delete it and only the payer can settle or reopen it.
 
 ---
 

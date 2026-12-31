@@ -87,7 +87,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
         final netBalance = sumOwedToUser - sumUserOwes;
         final isOwed = netBalance > 0;
         final canSettle = allPartnerSplits.every(
-          (s) => s.status != 'pending' || s.canManage(currentUserId),
+          (s) => s.status != 'pending' || s.canSettle(currentUserId),
         );
         final isSettledUp = netBalance.abs() < 0.005;
         final avatarColors = AvatarColors.forKey(
@@ -556,7 +556,10 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
     return RoundedDismissible(
       key: Key('rd_${split.id}'),
       itemKey: Key(split.id),
-      enabled: swipeGesturesEnabled && split.canManage(splitVM.currentUserId),
+      enabled:
+          swipeGesturesEnabled &&
+          (isPayer || split.canManage(splitVM.currentUserId)),
+      allowDelete: split.canManage(splitVM.currentUserId),
       backgroundColor: semantics.expense,
       startToEndBackgroundColor: isSettled
           ? semantics.warning
@@ -564,35 +567,37 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
       startToEndIcon: isSettled
           ? Icons.undo_rounded
           : Icons.check_circle_outline_rounded,
-      onSwipeRight: () async {
-        final confirm = await showAppConfirmDialog(
-          context: context,
-          title: isSettled ? 'Mark as Pending?' : 'Mark as Settled?',
-          message: isSettled
-              ? 'Revert "${split.description}" back to pending?'
-              : 'Mark "${split.description}" as settled?',
-          icon: isSettled
-              ? Icons.undo_rounded
-              : Icons.check_circle_outline_rounded,
-          accentColor: isSettled ? semantics.warning : semantics.income,
-          confirmLabel: isSettled ? 'Mark Pending' : 'Mark Settled',
-        );
-        if (!confirm || !context.mounted) return;
-        final txVM = context.read<TransactionViewModel>();
-        await splitVM.toggleSettled(split, transactionVM: txVM);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                isSettled
-                    ? 'Marked "${split.description}" as pending'
-                    : 'Marked "${split.description}" as settled',
-              ),
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-      },
+      onSwipeRight: !isPayer
+          ? null
+          : () async {
+              final confirm = await showAppConfirmDialog(
+                context: context,
+                title: isSettled ? 'Mark as Pending?' : 'Mark as Settled?',
+                message: isSettled
+                    ? 'Revert "${split.description}" back to pending?'
+                    : 'Mark "${split.description}" as settled?',
+                icon: isSettled
+                    ? Icons.undo_rounded
+                    : Icons.check_circle_outline_rounded,
+                accentColor: isSettled ? semantics.warning : semantics.income,
+                confirmLabel: isSettled ? 'Mark Pending' : 'Mark Settled',
+              );
+              if (!confirm || !context.mounted) return;
+              final txVM = context.read<TransactionViewModel>();
+              await splitVM.toggleSettled(split, transactionVM: txVM);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      isSettled
+                          ? 'Marked "${split.description}" as pending'
+                          : 'Marked "${split.description}" as settled',
+                    ),
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+              }
+            },
       confirmDismiss: (_) => showAppConfirmDialog(
         context: context,
         title: 'Delete Split Expense',
@@ -711,7 +716,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                   ),
                 ],
               ),
-              if (!split.canManage(splitVM.currentUserId))
+              if (!isPayer && !split.canManage(splitVM.currentUserId))
                 const Tooltip(
                   message: 'View only',
                   child: Padding(
@@ -719,7 +724,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                     child: Icon(Icons.lock_outline, size: 18),
                   ),
                 )
-              else
+              else if (isPayer)
                 PopupMenuButton<String>(
                   icon: Icon(
                     Icons.more_vert_rounded,

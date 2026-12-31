@@ -9,12 +9,12 @@ This document provides a high-level overview of the **Expense Tracker** Flutter 
 The Expense Tracker is a Flutter mobile application designed for personal finance tracking. It supports:
 
 - **Authentication**: Email/Password signup, login, password resetting (request link / 6-digit OTP code verification), and secure updates powered by Supabase Auth. Auth state persistence is handled via stream subscription in `AuthViewModel`.
-- **Transactions**: Full CRUD tracking of expenses and income, supporting payment methods (UPI or Cash), customizable date/time, category details, search (by amount or description), multi-filter support (transaction type with All/Income/Expense/Split, categories, payment method, date range), and inline math evaluation in the amount field (with interactive operator toolbar and live preview). Unpaid borrower split obligations appear directly in the feed styled distinctly with amber/orange split icons and a `[ You Owe ]` badge without minus signs so they are not mistaken for paid expenses, while payer split expenses display the split icon (`Icons.call_split_rounded`) in red like other paid expenses. Swipe gestures use `RoundedDismissible` with drag-progress icon animations and threshold haptic feedback: swipe left to delete (with confirmation dialog), swipe right on regular transactions to duplicate for today (with confirmation dialog and `UNDO` snackbar), and swipe right on splits you created to toggle settled/pending (with confirmation dialog). Swipe gestures can be toggled on or off under **Settings → Preferences → Swipe Gestures** (default on, persisted via `ThemeViewModel`).
+- **Transactions**: Full CRUD tracking of expenses and income, supporting payment methods (UPI or Cash), customizable date/time, category details, search (by amount or description), multi-filter support (transaction type with All/Income/Expense/Split, categories, payment method, date range), and inline math evaluation in the amount field (with interactive operator toolbar and live preview). Unpaid borrower split obligations appear directly in the feed styled distinctly with amber/orange split icons and a `[ You Owe ]` badge without minus signs so they are not mistaken for paid expenses, while payer split expenses display the split icon (`Icons.call_split_rounded`) in red like other paid expenses. Swipe gestures use `RoundedDismissible` with drag-progress icon animations and threshold haptic feedback: swipe left to delete (with confirmation dialog), swipe right on regular transactions to duplicate for today (with confirmation dialog and `UNDO` snackbar), and swipe right on splits you paid for in the friend timeline to toggle settled/pending (with confirmation dialog). Swipe gestures can be toggled on or off under **Settings → Preferences → Swipe Gestures** (default on, persisted via `ThemeViewModel`).
 - **Split Expenses**:
   - **Overall Balance Hero Card**: Features an adaptive brand gradient harmonized with the theme's active primary color (`Color.alphaBlend` over deep obsidian in dark mode, primary indigo in light mode), rolling amount counter animation (`TweenAnimationBuilder`), dynamic visual split balance ratio bar (green vs red proportion segments), and frosted breakdown sub-cards for "You are owed" and "You owe".
   - User-wise grouped Friends list with balance indicators ("owes you ₹X", "you owe ₹Y", "settled up"). People with split expenses (prioritizing active unsettled balances and most recent split activity) are ordered above people without split expenses via `SplitViewModel.orderedPartnerProfiles`, both on `SplitPage` and in `AddSplitPage`'s partner picker.
   - Dedicated Friend Detail Page (`UserSplitDetailPage`) showing shared expense timeline, net friend balance, unified Settle Up confirmation modal, custom friend rename and deletion, and pull-to-refresh.
-  - Only the creator can edit, delete, settle or reopen a share. Other participants can view details and history. Bulk settlement requires creator access to every pending share with that friend and a nonzero balance.
+  - Only the creator can edit or delete a share. Only the payer can settle or reopen it. Other participants can view details and history. Bulk settlement requires the user to be the payer on every pending share with that friend and a nonzero balance.
   - Add, rename (`SplitViewModel.updateCustomProfile`), and delete custom (unregistered) friends stored in Supabase (`public.custom_friends`, per-user RLS), with automatic one-time migration from legacy local `SharedPreferences` keys (`custom_friend_profiles` / `custom_friend_profiles_<uid>`) on app update.
   - Hide / Unhide friend option with `SharedPreferences` persistence and low-profile expand/collapse toggle at the bottom of the split list.
   - Excludes hidden friends from the `AddSplitPage` partner selection.
@@ -37,6 +37,17 @@ The Expense Tracker is a Flutter mobile application designed for personal financ
 ---
 
 ## Security and privacy
+
+Build `1.3.0+6` requires the [payer-only settlement migration](../supabase/migrations/20261231021914_payer_only_settlement.sql). The visible Settings version remains `1.3.0`.
+
+| Signed-in participant | Expense details | Settlement on friend timeline |
+| --- | --- | --- |
+| Creator who paid | Edit and delete | Settle or reopen |
+| Creator who owes | Edit and delete | View status |
+| Other participant who paid | View only | Settle or reopen |
+| Other participant who owes | View only | View status |
+
+The read-only branch of `AddSplitPage` uses the recorded share, participant names and bill total. It keeps history accessible and omits input fields, payment method selection and submission controls. `test/split_view_only_test.dart` covers both viewer roles.
 
 - **Ownership** — Supabase assigns `created_by` from the signed-in account. The legacy migration assigned 48 custom-friend shares to the account owner and 372 other shares to the payer. New expenses can be created by either participant.
 - **Discovery** — Existing partners and custom friends are filtered locally. The split picker calls `find_split_partner` for an exact verified email. New partners trigger a profile refresh after saving.
@@ -178,7 +189,7 @@ lib/
 | State Management | `Provider` package (`ChangeNotifier` + `Consumer<T>`) |
 | Local Persistence | `SharedPreferences` (settings, analytics tab order, hidden friend IDs, privacy mode) |
 | In-Memory Caching | Differentiated TTL cache + bounded LRU (5 filter keys) for transactions in `DatabaseService`: transactions & splits 2min, profiles 10min, categories 15min; `forceRefresh: true` writes back |
-| Batch API | `updateSplitExpenseStatusBatch` and `deleteSplitExpenses` replace N sequential calls with a single `inFilter` query |
+| Batch API | Settlement uses the atomic `set_split_status` RPC. Creator-only deletion uses `inFilter`. |
 | Connectivity Guard | `connectivity_plus` + `ConnectivityChecker` -- pre-flight check in `_executeMutation()` for DatabaseService mutations |
 | Concurrency Guard | `Completer`-based deduplication for concurrent transaction, category, split, and profile fetches |
 | Android Build Optimization | R8 full-mode shrinking, obfuscation, resource shrinking, and custom ProGuard rules |
@@ -199,7 +210,7 @@ lib/
 5. **Defense-in-depth security** -- all DB mutations include `.eq('user_id', userId)` guards even though Supabase RLS handles server-side enforcement.
 6. **Differentiated TTL caching** -- `transactions` and `split_expenses` use a 2-minute TTL, `profiles` 10 minutes, and `categories` 15 minutes. Each type's TTL is sized to how frequently it changes, reducing unnecessary Supabase round-trips on the free tier.
 7. **Profiles cache reuse** -- `getSplitExpenses()` and `updateSplitExpense()` call `getProfiles(forceRefresh: false)` to build profile display maps, eliminating a hidden second `SELECT *` that previously fired on every split load.
-8. **Batch split operations** -- `updateSplitExpenseStatusBatch(ids, status)` and `deleteSplitExpenses(ids)` replace N sequential awaited calls with a single `inFilter` PostgREST call, critical for settle-up and group-edit flows.
+8. **Batch split operations** — `settleUpWithPartner` requires the caller to be the payer on every pending share. Undo checks the original share IDs, payer, borrower and status before attempting the same RPC.
 9. **SharedPreferences singleton** -- `SplitViewModel` caches the `SharedPreferences` instance in `_prefs` (lazy `??=` via `_getPrefs()`), avoiding repeated `getInstance()` overhead on every custom-friend or hidden-friend write.
 10. **Connectivity pre-check on mutations** -- `DatabaseService._executeMutation()` wraps `_execute()` with a `ConnectivityChecker.isConnected()` call before any INSERT/UPDATE/DELETE. If offline, `NetworkException` is thrown immediately. Read methods stay on `_execute()` since the TTL cache usually satisfies them without touching the network.
 11. **Date range boundary normalization** -- To prevent same-day transactions from being excluded by PostgREST `.lte` filters (which compare against exact timestamps), all date queries and filter setters (`loadAnalyticsSnapshot`, `setFilters`, `AnalyticsPage`) normalize `endDate` to the last millisecond of the day (`23:59:59.999`) and `startDate` to midnight (`00:00:00.000`). Bar chart date intervals also prioritize `analyticsStartDate`/`analyticsEndDate` before falling back to `filterStartDate`/`filterEndDate`, and `AnalyticsPage` converts `t.transactionDate.toLocal()` before bucketing by day or month so local-midnight-crossing transactions land on the correct local date.

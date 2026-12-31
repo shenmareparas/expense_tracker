@@ -3,6 +3,8 @@ class SplitExpenseModel {
   final String? createdBy;
   bool canManage(String? userId) => userId != null && createdBy == userId;
 
+  bool canSettle(String? userId) => payerId == userId;
+
   final String payerId;
   final String borrowerId;
   final double amount;
