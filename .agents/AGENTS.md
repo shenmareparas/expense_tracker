@@ -105,7 +105,7 @@ The current activity page, partner picker and privacy helper use `SupabaseConfig
   - Both `AddSplitPage` and `AddTransactionPage` provide a top-bar Delete action with confirmation when editing existing records.
 - **Unified Screen AppBar Styling**: Clean solid AppBar backgrounds (matching `ThemeData.appBarTheme` and scaffold background) across `AddTransactionPage`, `AddSplitPage`, and `UserSplitDetailPage` without `extendBodyBehindAppBar` gradients.
 - **Amount Field Focus (`AddTransactionPage`)**: The amount `TextField` uses `autofocus: false` so opening the Add Transaction screen does not auto-open the keyboard; users tap the amount area (`_amountFocusNode.requestFocus()`) to enter an amount.
-- **App Version**: `pubspec.yaml` (`version: 1.3.0+6`) and `SettingsPage` (`'Expense Tracker v1.3.0'`) are kept in sync at `1.3.0`.
+- **App Version**: `pubspec.yaml` (`version: 1.3.0+7`) and `SettingsPage` (`'Expense Tracker v1.3.0'`) are kept in sync at `1.3.0`.
 
 ---
 

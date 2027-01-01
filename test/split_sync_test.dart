@@ -614,6 +614,89 @@ void main() {
         expect(txs.isEmpty, true);
       },
     );
+
+    test(
+      'keeps borrower split when personal expense has same name/amount or nearby date',
+      () {
+        final split = SplitExpenseModel(
+          id: 'split-biryani',
+          payerId: friendId,
+          borrowerId: currentUserId,
+          amount: 200.0,
+          totalAmount: 400.0,
+          description: 'Biryani',
+          category: 'Food',
+          expenseDate: now,
+          createdAt: now,
+          payerName: 'Anshul',
+        );
+
+        viewModel.setMockData(
+          splitExpenses: [split],
+          mockUserId: currentUserId,
+        );
+
+        final personalSameAmount = TransactionModel(
+          id: 'tx-personal-old',
+          userId: currentUserId,
+          amount: 200.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Biryani',
+          paymentMethod: 'upi',
+          transactionDate: now.subtract(const Duration(days: 5)),
+          createdAt: now.subtract(const Duration(days: 5)),
+        );
+
+        final personalNearbyTime = TransactionModel(
+          id: 'tx-personal-nearby',
+          userId: currentUserId,
+          amount: 150.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Biryani',
+          paymentMethod: 'upi',
+          transactionDate: now.add(const Duration(minutes: 30)),
+          createdAt: now.add(const Duration(minutes: 30)),
+        );
+
+        final otherSplitPrefix = TransactionModel(
+          id: 'tx-other-split',
+          userId: currentUserId,
+          amount: 200.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Split: Biryani & Coke (Rahul)',
+          paymentMethod: 'upi',
+          transactionDate: now,
+          createdAt: now,
+        );
+
+        final payerSplitDiffAmount = TransactionModel(
+          id: 'tx-payer-split',
+          userId: currentUserId,
+          amount: 400.0,
+          type: 'expense',
+          category: 'Food',
+          description: 'Split: Biryani (Rahul)',
+          paymentMethod: 'upi',
+          transactionDate: now.add(const Duration(minutes: 15)),
+          createdAt: now.add(const Duration(minutes: 15)),
+        );
+
+        final txs = viewModel.getBorrowerSplitTransactions(
+          existingTransactions: [
+            personalSameAmount,
+            personalNearbyTime,
+            otherSplitPrefix,
+            payerSplitDiffAmount,
+          ],
+        );
+
+        expect(txs.length, 1);
+        expect(txs.first.id, 'split_borrower_split-biryani');
+      },
+    );
   });
 
   group('SplitViewModel.orderedPartnerProfiles', () {

@@ -972,22 +972,24 @@ class SplitViewModel extends ChangeNotifier {
 
       // Check if already represented in personal transactions (defensive safeguard)
       if (existingTransactions != null) {
+        final sDesc = SplitText.extractDescription(s.description).toLowerCase();
         final alreadyExists = existingTransactions.any((t) {
           if (t.type != 'expense') return false;
-          final desc = (t.description ?? '').trim().toLowerCase();
-          if (desc.startsWith('settlement') ||
-              desc.startsWith('split settlement')) {
+          final rawDesc = (t.description ?? '').trim();
+          final descLower = rawDesc.toLowerCase();
+          if (descLower.startsWith('settlement') ||
+              descLower.startsWith('split settlement')) {
             return false;
           }
-          final sDesc = s.description.trim().toLowerCase();
-          final matchesDesc =
-              desc == 'split: $sDesc' ||
-              desc.startsWith('split: $sDesc') ||
-              desc == sDesc;
+          if (!SplitText.isExplicitSplitDescription(rawDesc)) {
+            return false;
+          }
+          final tDesc = SplitText.extractDescription(rawDesc).toLowerCase();
+          final matchesDesc = tDesc == sDesc;
           final matchesAmount = (t.amount - s.amount).abs() < 0.05;
           final matchesDate =
               s.expenseDate.difference(t.transactionDate).inMinutes.abs() < 120;
-          return matchesDesc && (matchesAmount || matchesDate);
+          return matchesDesc && matchesAmount && matchesDate;
         });
         if (alreadyExists) continue;
       }

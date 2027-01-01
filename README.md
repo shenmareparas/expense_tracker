@@ -2,7 +2,7 @@
 
 A personal finance and shared expense tracking app built with Flutter and Supabase, using Provider and an MVVM architecture.
 
-**Current version** — [v1.3.0, Android build 6](https://github.com/shenmareparas/expense_tracker/releases/tag/v1.3.0)
+**Current version** — [v1.3.0, Android build 7](https://github.com/shenmareparas/expense_tracker/releases/tag/v1.3.0)
 
 ---
 

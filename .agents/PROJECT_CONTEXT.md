@@ -38,7 +38,7 @@ The Expense Tracker is a Flutter mobile application designed for personal financ
 
 ## Security and privacy
 
-Build `1.3.0+6` requires the [payer-only settlement migration](../supabase/migrations/20261231021914_payer_only_settlement.sql). The visible Settings version remains `1.3.0`.
+Build `1.3.0+7` requires the [payer-only settlement migration](../supabase/migrations/20261231021914_payer_only_settlement.sql). The visible Settings version remains `1.3.0`.
 
 | Signed-in participant | Expense details | Settlement on friend timeline |
 | --- | --- | --- |
