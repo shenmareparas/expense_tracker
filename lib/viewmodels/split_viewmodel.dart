@@ -1309,19 +1309,49 @@ class SplitViewModel extends ChangeNotifier {
   /// Tracks the most recent settlement batch per partner so we can undo specifically those expenses.
   final Map<String, _LastSettlementRecord> _lastSettlementByPartner = {};
 
+  List<SplitExpenseModel> _pendingSplitsWithPartner(String partnerId) {
+    final uid = currentUserId;
+    if (uid == null) return const [];
+    return _splitExpenses.where((s) {
+      return s.status == 'pending' &&
+          ((s.payerId == uid && s.borrowerId == partnerId) ||
+              (s.borrowerId == uid && s.payerId == partnerId));
+    }).toList();
+  }
+
+  double _netBalanceForSplits(Iterable<SplitExpenseModel> splits, String uid) {
+    return splits.fold<double>(
+      0,
+      (sum, s) => s.payerId == uid ? sum + s.amount : sum - s.amount,
+    );
+  }
+
+  /// True when there are pending shares with [partnerId] and the current user
+  /// is strictly owed money (net balance > 0), including mixed-direction pairs.
+  bool canSettleUpWithPartner(String partnerId) {
+    final uid = currentUserId;
+    if (uid == null) return false;
+    final pendingSplits = _pendingSplitsWithPartner(partnerId);
+    if (pendingSplits.isEmpty) return false;
+    return _netBalanceForSplits(pendingSplits, uid) > 0.005;
+  }
+
   bool canUndoSettleUp(String partnerId) {
+    final uid = currentUserId;
     final ids = _lastSettlementByPartner[partnerId]?.settledSplitIds.toSet();
-    if (ids == null || ids.isEmpty) return false;
-    return _splitExpenses
-            .where(
-              (s) =>
-                  ids.contains(s.id) &&
-                  s.canSettle(currentUserId) &&
-                  s.borrowerId == partnerId &&
-                  s.status == 'settled',
-            )
-            .length ==
-        ids.length;
+    if (uid == null || ids == null || ids.isEmpty) return false;
+    final matching = _splitExpenses
+        .where(
+          (s) =>
+              ids.contains(s.id) &&
+              s.status == 'settled' &&
+              ((s.payerId == uid && s.borrowerId == partnerId) ||
+                  (s.borrowerId == uid && s.payerId == partnerId)),
+        )
+        .toList();
+    if (matching.length != ids.length) return false;
+    return matching.every((s) => s.canSettle(uid)) ||
+        _netBalanceForSplits(matching, uid) > 0.005;
   }
 
   Future<void> settleUpWithPartner(
@@ -1332,22 +1362,14 @@ class SplitViewModel extends ChangeNotifier {
     final uid = currentUserId;
     if (uid == null) return;
 
-    final pendingSplits = _splitExpenses.where((s) {
-      return s.status == 'pending' &&
-          ((s.payerId == uid && s.borrowerId == partnerId) ||
-              (s.borrowerId == uid && s.payerId == partnerId));
-    }).toList();
+    final pendingSplits = _pendingSplitsWithPartner(partnerId);
+    if (pendingSplits.isEmpty) return;
 
-    if (pendingSplits.isEmpty || pendingSplits.any((s) => !s.canSettle(uid))) {
-      return;
-    }
+    final netBalance = _netBalanceForSplits(pendingSplits, uid);
+    // Only the person who has to take money (net creditor) can settle up.
+    if (netBalance <= 0.005) return;
 
     final pendingSplitIds = pendingSplits.map((s) => s.id).toList();
-
-    final netBalance = pendingSplits.fold<double>(
-      0,
-      (sum, s) => sum + s.amount,
-    );
 
     // Optimistically update status
     for (final s in pendingSplits) {
@@ -1367,7 +1389,7 @@ class SplitViewModel extends ChangeNotifier {
 
       String? createdTxId;
       // Record a single consolidated personal settlement transaction
-      if (netBalance != 0) {
+      if (netBalance > 0.005) {
         final isIncome = netBalance > 0;
         final amount = netBalance.abs();
         final name = partnerName ?? 'Friend';

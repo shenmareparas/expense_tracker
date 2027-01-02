@@ -86,9 +86,7 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
 
         final netBalance = sumOwedToUser - sumUserOwes;
         final isOwed = netBalance > 0;
-        final canSettle = allPartnerSplits.every(
-          (s) => s.status != 'pending' || s.canSettle(currentUserId),
-        );
+        final canSettle = splitVM.canSettleUpWithPartner(currentPartner.id);
         final isSettledUp = netBalance.abs() < 0.005;
         final avatarColors = AvatarColors.forKey(
           currentPartner.id,
@@ -272,142 +270,134 @@ class _UserSplitDetailPageState extends State<UserSplitDetailPage> {
                         // Action Buttons Row
                         Row(
                           children: [
-                            Expanded(
-                              child: splitVM.canUndoSettleUp(currentPartner.id)
-                                  ? OutlinedButton.icon(
-                                      onPressed: () async {
-                                        final txVM =
-                                            Provider.of<TransactionViewModel>(
-                                              context,
-                                              listen: false,
-                                            );
-                                        final confirm = await showAppConfirmDialog(
-                                          context: context,
-                                          title: 'Undo Settle Up?',
-                                          message:
-                                              'Revert the last settlement with ${currentPartner.displayName} back to pending and remove the settlement transaction?',
-                                          icon: Icons.undo_rounded,
-                                          accentColor: semantics.warning,
-                                          confirmLabel: 'Undo Settle',
-                                          solidConfirm: true,
+                            if (splitVM.canUndoSettleUp(currentPartner.id)) ...[
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final txVM =
+                                        Provider.of<TransactionViewModel>(
+                                          context,
+                                          listen: false,
                                         );
-                                        if (confirm && context.mounted) {
-                                          await splitVM.undoLastSettleUp(
-                                            currentPartner.id,
-                                            transactionVM: txVM,
-                                          );
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'Settlement undone for ${currentPartner.displayName}',
-                                                ),
-                                                duration: const Duration(
-                                                  seconds: 2,
-                                                ),
-                                              ),
-                                            );
-                                          }
-                                        }
-                                      },
-                                      icon: Icon(
-                                        Icons.undo_rounded,
-                                        size: 18,
-                                        color: semantics.warning,
-                                      ),
-                                      label: Text(
-                                        'Undo Settle',
-                                        style: TextStyle(
-                                          color: semantics.warning,
-                                        ),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 12,
-                                        ),
-                                        side: BorderSide(
-                                          color: semantics.warning,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: AppRadii.mdBorder,
-                                        ),
-                                      ),
-                                    )
-                                  : OutlinedButton.icon(
-                                      onPressed: canSettle && !isSettledUp
-                                          ? () async {
-                                              final txVM =
-                                                  Provider.of<
-                                                    TransactionViewModel
-                                                  >(context, listen: false);
-                                              final confirm =
-                                                  await showAppConfirmDialog(
-                                                    context: context,
-                                                    title:
-                                                        'Settle Up with ${currentPartner.displayName}',
-                                                    message:
-                                                        'Record a settlement of ${CurrencyFormatter.format(netBalance.abs())} with ${currentPartner.displayName}? All pending splits will be marked settled.',
-                                                    icon:
-                                                        Icons.payments_rounded,
-                                                    confirmLabel: 'Settle Up',
-                                                    solidConfirm: true,
-                                                  );
-                                              if (confirm && context.mounted) {
-                                                await splitVM
-                                                    .settleUpWithPartner(
-                                                      currentPartner.id,
-                                                      partnerName:
-                                                          currentPartner
-                                                              .displayName,
-                                                      transactionVM: txVM,
-                                                    );
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(
-                                                    context,
-                                                  ).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(
-                                                        'Settled up with ${currentPartner.displayName}',
-                                                      ),
-                                                      action: SnackBarAction(
-                                                        label: 'UNDO',
-                                                        onPressed: () {
-                                                          splitVM
-                                                              .undoLastSettleUp(
-                                                                currentPartner
-                                                                    .id,
-                                                                transactionVM:
-                                                                    txVM,
-                                                              );
-                                                        },
-                                                      ),
-                                                      duration: const Duration(
-                                                        seconds: 6,
-                                                      ),
-                                                    ),
-                                                  );
-                                                }
-                                              }
-                                            }
-                                          : null,
-                                      icon: const Icon(
-                                        Icons.check_circle_outline_rounded,
-                                        size: 18,
-                                      ),
-                                      label: const Text('Settle Up'),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 12,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: AppRadii.mdBorder,
-                                        ),
-                                      ),
+                                    final confirm = await showAppConfirmDialog(
+                                      context: context,
+                                      title: 'Undo Settle Up?',
+                                      message:
+                                          'Revert the last settlement with ${currentPartner.displayName} back to pending and remove the settlement transaction?',
+                                      icon: Icons.undo_rounded,
+                                      accentColor: semantics.warning,
+                                      confirmLabel: 'Undo Settle',
+                                      solidConfirm: true,
+                                    );
+                                    if (confirm && context.mounted) {
+                                      await splitVM.undoLastSettleUp(
+                                        currentPartner.id,
+                                        transactionVM: txVM,
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Settlement undone for ${currentPartner.displayName}',
+                                            ),
+                                            duration: const Duration(
+                                              seconds: 2,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                  icon: Icon(
+                                    Icons.undo_rounded,
+                                    size: 18,
+                                    color: semantics.warning,
+                                  ),
+                                  label: Text(
+                                    'Undo Settle',
+                                    style: TextStyle(color: semantics.warning),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
                                     ),
-                            ),
-                            const SizedBox(width: 12),
+                                    side: BorderSide(color: semantics.warning),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: AppRadii.mdBorder,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ] else if (canSettle && !isSettledUp) ...[
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final txVM =
+                                        Provider.of<TransactionViewModel>(
+                                          context,
+                                          listen: false,
+                                        );
+                                    final confirm = await showAppConfirmDialog(
+                                      context: context,
+                                      title:
+                                          'Settle Up with ${currentPartner.displayName}',
+                                      message:
+                                          'Record a settlement of ${CurrencyFormatter.format(netBalance.abs())} with ${currentPartner.displayName}? All pending splits will be marked settled.',
+                                      icon: Icons.payments_rounded,
+                                      confirmLabel: 'Settle Up',
+                                      solidConfirm: true,
+                                    );
+                                    if (confirm && context.mounted) {
+                                      await splitVM.settleUpWithPartner(
+                                        currentPartner.id,
+                                        partnerName: currentPartner.displayName,
+                                        transactionVM: txVM,
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Settled up with ${currentPartner.displayName}',
+                                            ),
+                                            action: SnackBarAction(
+                                              label: 'UNDO',
+                                              onPressed: () {
+                                                splitVM.undoLastSettleUp(
+                                                  currentPartner.id,
+                                                  transactionVM: txVM,
+                                                );
+                                              },
+                                            ),
+                                            duration: const Duration(
+                                              seconds: 6,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                  icon: const Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Settle Up'),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: AppRadii.mdBorder,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
                             Expanded(
                               child: FilledButton.icon(
                                 onPressed: () async {

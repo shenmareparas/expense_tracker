@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:expense_tracker/utils/privacy_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../utils/haptics.dart';
 import '../../viewmodels/category_viewmodel.dart';
+import '../../viewmodels/notification_viewmodel.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
+import '../../viewmodels/update_viewmodel.dart';
 import '../../views/analytics/analytics_page.dart';
 import '../../views/settings/settings_page.dart';
+import '../../views/settings/widgets/update_dialog.dart';
 import '../../views/split/add_split_page.dart';
 import '../../views/split/split_page.dart';
 import '../../views/transaction/add_transaction_page.dart';
@@ -27,6 +32,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
   bool _isSearching = false;
+  StreamSubscription<String>? _notificationTapSub;
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _transactionScrollController = ScrollController();
   final ScrollController _splitScrollController = ScrollController();
@@ -54,11 +60,29 @@ class _HomePageState extends State<HomePage> {
       }
       splitVM.loadProfiles();
       splitVM.loadHiddenFriends();
+
+      final notificationVM = context.read<NotificationViewModel>();
+      _notificationTapSub = notificationVM.notificationTaps.listen((kind) {
+        if (!mounted) return;
+        if (kind == 'split') {
+          setState(() => _selectedIndex = 1);
+        } else if (kind == 'update') {
+          showUpdateDialog(context);
+        }
+      });
+
+      final updateVM = context.read<UpdateViewModel>();
+      updateVM.checkForUpdates(manual: false).then((shouldPrompt) {
+        if (shouldPrompt && mounted) {
+          showUpdateDialog(context);
+        }
+      });
     });
   }
 
   @override
   void dispose() {
+    _notificationTapSub?.cancel();
     _searchController.dispose();
     _transactionScrollController.dispose();
     _splitScrollController.dispose();

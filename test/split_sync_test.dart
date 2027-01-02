@@ -94,6 +94,106 @@ void main() {
     vm.dispose();
   });
 
+  test(
+    'net creditor can settle up mixed-direction splits while net debtor cannot',
+    () async {
+      final now = DateTime.now();
+      final aLent = SplitExpenseModel(
+        id: 'a-lent',
+        createdBy: 'a',
+        payerId: 'a',
+        borrowerId: 'b',
+        amount: 500,
+        totalAmount: 1000,
+        description: 'Dinner',
+        expenseDate: now,
+        createdAt: now,
+      );
+      final bLent = SplitExpenseModel(
+        id: 'b-lent',
+        createdBy: 'b',
+        payerId: 'b',
+        borrowerId: 'a',
+        amount: 200,
+        totalAmount: 400,
+        description: 'Snacks',
+        expenseDate: now,
+        createdAt: now,
+      );
+
+      final vm = SplitViewModel()
+        ..setMockData(mockUserId: 'a', splitExpenses: [aLent, bLent]);
+      expect(vm.canSettleUpWithPartner('b'), isTrue);
+      expect(aLent.canSettle('a'), isTrue);
+      expect(bLent.canSettle('a'), isFalse);
+
+      // Net debtor (b) cannot settle up mixed-direction splits
+      vm.setMockData(mockUserId: 'b', splitExpenses: [aLent, bLent]);
+      var changes = 0;
+      vm.addListener(() => changes++);
+      expect(vm.canSettleUpWithPartner('a'), isFalse);
+      await vm.settleUpWithPartner('a');
+      expect(changes, 0);
+      expect(vm.splitExpenses.every((s) => s.status == 'pending'), isTrue);
+
+      // Exact tie cannot settle up either direction
+      final tiedB = bLent.copyWith(amount: 500);
+      vm.setMockData(mockUserId: 'a', splitExpenses: [aLent, tiedB]);
+      expect(vm.canSettleUpWithPartner('b'), isFalse);
+      vm.dispose();
+    },
+  );
+
+  test(
+    'net creditor can settle up mixed-direction splits while net debtor cannot',
+    () async {
+      final now = DateTime.now();
+      final aLent = SplitExpenseModel(
+        id: 'a-lent',
+        createdBy: 'a',
+        payerId: 'a',
+        borrowerId: 'b',
+        amount: 500,
+        totalAmount: 1000,
+        description: 'Dinner',
+        expenseDate: now,
+        createdAt: now,
+      );
+      final bLent = SplitExpenseModel(
+        id: 'b-lent',
+        createdBy: 'b',
+        payerId: 'b',
+        borrowerId: 'a',
+        amount: 200,
+        totalAmount: 400,
+        description: 'Snacks',
+        expenseDate: now,
+        createdAt: now,
+      );
+
+      final vm = SplitViewModel()
+        ..setMockData(mockUserId: 'a', splitExpenses: [aLent, bLent]);
+      expect(vm.canSettleUpWithPartner('b'), isTrue);
+      expect(aLent.canSettle('a'), isTrue);
+      expect(bLent.canSettle('a'), isFalse);
+
+      // Net debtor (b) cannot settle up mixed-direction splits
+      vm.setMockData(mockUserId: 'b', splitExpenses: [aLent, bLent]);
+      var changes = 0;
+      vm.addListener(() => changes++);
+      expect(vm.canSettleUpWithPartner('a'), isFalse);
+      await vm.settleUpWithPartner('a');
+      expect(changes, 0);
+      expect(vm.splitExpenses.every((s) => s.status == 'pending'), isTrue);
+
+      // Exact tie cannot settle up either direction
+      final tiedB = bLent.copyWith(amount: 500);
+      vm.setMockData(mockUserId: 'a', splitExpenses: [aLent, tiedB]);
+      expect(vm.canSettleUpWithPartner('b'), isFalse);
+      vm.dispose();
+    },
+  );
+
   group('SplitViewModel.extractSplitDescription', () {
     test(
       'extracts description from standard split transaction description',
@@ -615,88 +715,82 @@ void main() {
       },
     );
 
-    test(
-      'keeps borrower split when personal expense has same name/amount or nearby date',
-      () {
-        final split = SplitExpenseModel(
-          id: 'split-biryani',
-          payerId: friendId,
-          borrowerId: currentUserId,
-          amount: 200.0,
-          totalAmount: 400.0,
-          description: 'Biryani',
-          category: 'Food',
-          expenseDate: now,
-          createdAt: now,
-          payerName: 'Anshul',
-        );
+    test('keeps borrower split when personal expense has same name/amount or nearby date', () {
+      final split = SplitExpenseModel(
+        id: 'split-biryani',
+        payerId: friendId,
+        borrowerId: currentUserId,
+        amount: 200.0,
+        totalAmount: 400.0,
+        description: 'Biryani',
+        category: 'Food',
+        expenseDate: now,
+        createdAt: now,
+        payerName: 'Anshul',
+      );
 
-        viewModel.setMockData(
-          splitExpenses: [split],
-          mockUserId: currentUserId,
-        );
+      viewModel.setMockData(splitExpenses: [split], mockUserId: currentUserId);
 
-        final personalSameAmount = TransactionModel(
-          id: 'tx-personal-old',
-          userId: currentUserId,
-          amount: 200.0,
-          type: 'expense',
-          category: 'Food',
-          description: 'Biryani',
-          paymentMethod: 'upi',
-          transactionDate: now.subtract(const Duration(days: 5)),
-          createdAt: now.subtract(const Duration(days: 5)),
-        );
+      final personalSameAmount = TransactionModel(
+        id: 'tx-personal-old',
+        userId: currentUserId,
+        amount: 200.0,
+        type: 'expense',
+        category: 'Food',
+        description: 'Biryani',
+        paymentMethod: 'upi',
+        transactionDate: now.subtract(const Duration(days: 5)),
+        createdAt: now.subtract(const Duration(days: 5)),
+      );
 
-        final personalNearbyTime = TransactionModel(
-          id: 'tx-personal-nearby',
-          userId: currentUserId,
-          amount: 150.0,
-          type: 'expense',
-          category: 'Food',
-          description: 'Biryani',
-          paymentMethod: 'upi',
-          transactionDate: now.add(const Duration(minutes: 30)),
-          createdAt: now.add(const Duration(minutes: 30)),
-        );
+      final personalNearbyTime = TransactionModel(
+        id: 'tx-personal-nearby',
+        userId: currentUserId,
+        amount: 150.0,
+        type: 'expense',
+        category: 'Food',
+        description: 'Biryani',
+        paymentMethod: 'upi',
+        transactionDate: now.add(const Duration(minutes: 30)),
+        createdAt: now.add(const Duration(minutes: 30)),
+      );
 
-        final otherSplitPrefix = TransactionModel(
-          id: 'tx-other-split',
-          userId: currentUserId,
-          amount: 200.0,
-          type: 'expense',
-          category: 'Food',
-          description: 'Split: Biryani & Coke (Rahul)',
-          paymentMethod: 'upi',
-          transactionDate: now,
-          createdAt: now,
-        );
+      final otherSplitPrefix = TransactionModel(
+        id: 'tx-other-split',
+        userId: currentUserId,
+        amount: 200.0,
+        type: 'expense',
+        category: 'Food',
+        description: 'Split: Biryani & Coke (Rahul)',
+        paymentMethod: 'upi',
+        transactionDate: now,
+        createdAt: now,
+      );
 
-        final payerSplitDiffAmount = TransactionModel(
-          id: 'tx-payer-split',
-          userId: currentUserId,
-          amount: 400.0,
-          type: 'expense',
-          category: 'Food',
-          description: 'Split: Biryani (Rahul)',
-          paymentMethod: 'upi',
-          transactionDate: now.add(const Duration(minutes: 15)),
-          createdAt: now.add(const Duration(minutes: 15)),
-        );
+      final payerSplitDiffAmount = TransactionModel(
+        id: 'tx-payer-split',
+        userId: currentUserId,
+        amount: 400.0,
+        type: 'expense',
+        category: 'Food',
+        description: 'Split: Biryani (Rahul)',
+        paymentMethod: 'upi',
+        transactionDate: now.add(const Duration(minutes: 15)),
+        createdAt: now.add(const Duration(minutes: 15)),
+      );
 
-        final txs = viewModel.getBorrowerSplitTransactions(
-          existingTransactions: [
-            personalSameAmount,
-            personalNearbyTime,
-            otherSplitPrefix,
-            payerSplitDiffAmount,
-          ],
-        );
+      final txs = viewModel.getBorrowerSplitTransactions(
+        existingTransactions: [
+          personalSameAmount,
+          personalNearbyTime,
+          otherSplitPrefix,
+          payerSplitDiffAmount,
+        ],
+      );
 
-        expect(txs.length, 1);
-        expect(txs.first.id, 'split_borrower_split-biryani');
-      },
-    );
+      expect(txs.length, 1);
+      expect(txs.first.id, 'split_borrower_split-biryani');
+    });
   });
 
   group('SplitViewModel.orderedPartnerProfiles', () {

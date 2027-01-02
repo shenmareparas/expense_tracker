@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/category_viewmodel.dart';
+import '../../viewmodels/notification_viewmodel.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
 import '../../views/home/home_page.dart';
@@ -33,9 +34,12 @@ class _AuthGateState extends State<AuthGate> {
     _authSubscription = authVM.authStateChanges.listen((isAuthenticated) {
       if (!mounted) return;
       if (_isAuthenticated == true && !isAuthenticated) {
+        context.read<NotificationViewModel>().reset();
         context.read<TransactionViewModel>().reset();
         context.read<CategoryViewModel>().reset();
         context.read<SplitViewModel>().reset();
+      } else if (isAuthenticated && _isAuthenticated != true) {
+        context.read<NotificationViewModel>().initializeForUser();
       }
       setState(() => _isAuthenticated = isAuthenticated);
     });

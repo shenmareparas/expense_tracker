@@ -49,3 +49,9 @@ app.*.map.json
 .android/
 **/android/.gradle/
 
+# Local secrets & Firebase config
+.env*
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+supabase/.temp/
+

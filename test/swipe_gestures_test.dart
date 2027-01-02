@@ -85,7 +85,9 @@ void main() {
         expect(find.byType(Dismissible), findsNothing);
         expect(find.text('Static Item'), findsOneWidget);
 
-        final paddingWidget = tester.widget<Padding>(find.byType(Padding).first);
+        final paddingWidget = tester.widget<Padding>(
+          find.byType(Padding).first,
+        );
         expect(paddingWidget.padding, testMargin);
 
         await tester.drag(find.text('Static Item'), const Offset(-400, 0));

@@ -14,7 +14,7 @@ The Expense Tracker is a Flutter mobile application designed for personal financ
   - **Overall Balance Hero Card**: Features an adaptive brand gradient harmonized with the theme's active primary color (`Color.alphaBlend` over deep obsidian in dark mode, primary indigo in light mode), rolling amount counter animation (`TweenAnimationBuilder`), dynamic visual split balance ratio bar (green vs red proportion segments), and frosted breakdown sub-cards for "You are owed" and "You owe".
   - User-wise grouped Friends list with balance indicators ("owes you ₹X", "you owe ₹Y", "settled up"). People with split expenses (prioritizing active unsettled balances and most recent split activity) are ordered above people without split expenses via `SplitViewModel.orderedPartnerProfiles`, both on `SplitPage` and in `AddSplitPage`'s partner picker.
   - Dedicated Friend Detail Page (`UserSplitDetailPage`) showing shared expense timeline, net friend balance, unified Settle Up confirmation modal, custom friend rename and deletion, and pull-to-refresh.
-  - Only the creator can edit or delete a share. Only the payer can settle or reopen it. Other participants can view details and history. Bulk settlement requires the user to be the payer on every pending share with that friend and a nonzero balance.
+  - Only the creator can edit or delete a share. Individual share settle/reopen remains payer-only. For partner-level **Settle Up** (including mixed-direction balances), the **net creditor** (`netBalance > 0.005`) can settle up all pending shares for that pair atomically and undo that exact batch via `tracker_private.set_split_status`. The **Settle Up** button is hidden from the other side / settled up / exact tie.
   - Add, rename (`SplitViewModel.updateCustomProfile`), and delete custom (unregistered) friends stored in Supabase (`public.custom_friends`, per-user RLS), with automatic one-time migration from legacy local `SharedPreferences` keys (`custom_friend_profiles` / `custom_friend_profiles_<uid>`) on app update.
   - Hide / Unhide friend option with `SharedPreferences` persistence and low-profile expand/collapse toggle at the bottom of the split list.
   - Excludes hidden friends from the `AddSplitPage` partner selection.
@@ -31,14 +31,16 @@ The Expense Tracker is a Flutter mobile application designed for personal financ
 - **Categories**: Dynamic category management including custom names/types and drag-and-drop reordering. Protects built-in "Other" category from rename/delete/reorder.
 - **Analytics & Insights**: Interactive FL Chart dashboards (pie breakdown + daily trend bar chart), date-range filtering (`7days`, `30days`, `month`, `year`, `custom`), category filtering, and per-tab income/expense/net selection. Adaptive summary hero card gradient harmonizes with dynamic theme colors. Automatically synchronized with split expenses and personal transactions.
 - **PDF Statements & Export**: Export transaction statements as formatted PDF documents accessible from **Settings → Data & Export → Export Statement (PDF)**. Features custom date ranges (presets & custom picker), transaction type, payment method, category multi-filters, and live matching metrics. Allows instant **View PDF** (via `open_file`), **Share PDF** (direct system share sheet via `share_plus`), or **Save to Device Storage**. Includes safe-area top overlay status toasts (`_TopToastWidget`) and pagination support up to 200+ pages (`pw.TableHelper.fromTextArray`).
-- **Settings**: Theme (system/light/dark), dynamic system color matching (`Dynamic Colors` toggle via `dynamic_color` on Android), haptic feedback toggle, default analytics tab, custom analytics tab order, manage categories, export statements (PDF), and clear cache. All persisted via `SharedPreferences`.
+- **Settings**: Theme (system/light/dark), dynamic system color matching (`Dynamic Colors` toggle via `dynamic_color` on Android), haptic feedback toggle, swipe gestures toggle, push notifications toggle (`NotificationViewModel`), check for updates (`UpdateViewModel`, GitHub Releases), default analytics tab, custom analytics tab order, manage categories, export statements (PDF), and clear cache. All persisted via `SharedPreferences`.
+- **Push Notifications (FCM + Supabase Edge Function)**: Split `created`, `settled`, and `reopened` events in `public.activity_events` dispatch via `pg_net` (`tracker_private.notify_split_activity`) using Vault secrets (`push_webhook_url`, `push_webhook_secret`) to the `send-push` Edge Function, which delivers FCM HTTP v1 pushes to `public.device_tokens` (owner-only non-anonymous RLS) on Android/iOS channel `splits_updates`. Foreground pushes and update alerts use `flutter_local_notifications`.
+- **In-App Updater (GitHub Releases)**: Checks `shenmareparas/expense_tracker/releases/latest` on launch (6h throttle, skippable) and manually from Settings. On Android, downloads `app-release.apk` with progress, verifies its SHA-256 `digest`, and launches the package installer via `open_file`. On iOS/non-Android, opens the GitHub release page via `url_launcher`.
 - **Aesthetics & Haptics**: Sleek, customized dark and light modes with bundled Roboto font, dynamic wallpaper & accent extraction on supported devices, rounded press highlights (`Clip.antiAlias`), and conditional haptic feedback via `AppHaptics`.
 
 ---
 
 ## Security and privacy
 
-Build `1.3.0+7` requires the [payer-only settlement migration](../supabase/migrations/20261231021914_payer_only_settlement.sql). The visible Settings version remains `1.3.0`.
+Build `1.4.0+8` adds the [net-creditor settle-up migration](../supabase/migrations/20270102150612_net_creditor_settle_up.sql) and [push notifications migration](../supabase/migrations/20270102153028_device_tokens_and_push.sql). The visible Settings version is read dynamically via `package_info_plus` (fallback `1.4.0`).
 
 | Signed-in participant | Expense details | Settlement on friend timeline |
 | --- | --- | --- |
@@ -56,7 +58,7 @@ The read-only branch of `AddSplitPage` uses the recorded share, participant name
 - **Continuity** — Group edits preserve the row ID for a participant pair even when payer and borrower switch. A replacement partner starts a new history. Settlement reversal uses the generated transaction ID. Legacy counterpart transactions without a mapping are left in place.
 - **Rolling limits** — Each account can create 10 shares per minute, including 5 with one partner, edit 20 shares and make 30 remote lookups. Status-only changes are exempt from the edit quota.
 
-The [database migrations](../supabase/migrations/) assume the original Expense Tracker schema. Apply missing migrations in order. The [security audit](../supabase/SECURITY_AUDIT.md) records access boundaries, verification and outstanding authentication settings.
+The [database migrations](../supabase/migrations/) assume the original Expense Tracker schema. Apply missing migrations in order.
 
 ## Environment Setup & Running the App
 
@@ -99,20 +101,25 @@ lib/
 ├── theme/       # Design system tokens
 │   └── app_tokens.dart # Static const AppRadii, AppSpacing.fabClearance, AppSemanticColors ThemeExtension, appHeroSurfaceDecoration
 ├── models/      # Immutable domain models -- no Flutter imports, no logic
+│   ├── app_release.dart # AppRelease: GitHub Release model, semver comparison, APK digest extraction
 │   ├── category.dart   # CategoryModel: CRUD fields, sortWithOtherLast static helper
 │   ├── profile.dart    # ProfileModel: id, email, name, displayName getter
 │   ├── split_expense.dart # SplitExpenseModel: createdBy, canManage and participant display helpers
 │   └── transaction.dart # TransactionModel: full record with copyWith and split/settlement getters
-├── services/    # Singleton data/auth services -- only layer touching Supabase SDK
+├── services/    # Singleton data/auth services -- only layer touching Supabase/Firebase/HTTP SDKs
 │   ├── auth_service.dart # AuthService: sign in/up/out, OTP, retry with exponential back-off
 │   ├── database_service.dart # DatabaseService: bounded LRU tx cache, TTL caches, !forceRefresh Completer dedup, explicit columns, RPCs
-│   └── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, PdfViewResult, PdfShareResult, viewing, sharing & saving
+│   ├── notification_service.dart # NotificationService: FCM + local notification channels, device_tokens sync/removal, tap stream
+│   ├── pdf_export_service.dart # PdfExportService: Generates A4 PDF reports, PdfViewResult, PdfShareResult, viewing, sharing & saving
+│   └── update_service.dart # UpdateService: GitHub Releases API check, APK download with SHA-256 verification, installer handoff
 ├── viewmodels/  # ChangeNotifier state machines -- all business logic lives here
 │   ├── auth_viewmodel.dart # Auth state, loading/error flags, recovery mode, currentUserName/currentUserEmail
 │   ├── category_viewmodel.dart # Category CRUD, drag reorder, seeding, computed name lists, reset()
-│   ├── split_viewmodel.dart # Feed, cached profiles/balances, stateVersion, settle up, batch group delete, scoped hidden/custom friends, reset()
+│   ├── notification_viewmodel.dart # Push notification preference, OS permission, token lifecycle, reset()
+│   ├── split_viewmodel.dart # Feed, cached profiles/balances, stateVersion, settle up (net-creditor), batch group delete, scoped hidden/custom friends, reset()
 │   ├── theme_viewmodel.dart # Theme mode, dynamic color, haptics (syncs AppHaptics.enabled), analytics tab defaults/order (SharedPreferences)
-│   └── transaction_viewmodel.dart # Transaction feed, filters, search, duplicateTransactionForToday, analytics snapshot, stateVersion, PDF export, reset()
+│   ├── transaction_viewmodel.dart # Transaction feed, filters, search, duplicateTransactionForToday, analytics snapshot, stateVersion, PDF export, reset()
+│   └── update_viewmodel.dart # GitHub release checks (6h throttle, skip version), download progress, install handoff
 ├── views/       # UI screens -- consume ViewModels only, no direct SDK access
 │   ├── analytics/
 │   │   ├── analytics_page.dart # Memoized Analytics coordinator, isActive lazy loading, period selector
@@ -139,7 +146,9 @@ lib/
 │   ├── settings/
 │   │   ├── manage_categories_page.dart # Add/edit/delete/reorder categories with mapped icons
 │   │   ├── activity_page.dart   # Activity log, per-item history and change display
-│   │   └── settings_page.dart   # Profile header card, 1-tap theme SegmentedButton, preferences, export, sign out
+│   │   ├── settings_page.dart   # Profile header card, 1-tap theme SegmentedButton, preferences, notifications, updates, export, sign out
+│   │   └── widgets/
+│   │       └── update_dialog.dart # GitHub Release update dialog with release notes, progress bar, skip/later/update actions
 │   ├── split/
 │   │   ├── add_split_page.dart # 6 split modes (via SplitCalculator), prefill handoff from AddTransactionPage, sticky CTA
 │   │   ├── split_page.dart   # Friends overview, interactive balance filter cards, search, Active/Settled groups

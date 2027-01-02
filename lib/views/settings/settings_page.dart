@@ -9,14 +9,17 @@ import '../../utils/avatar_colors.dart';
 import '../../utils/haptics.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/category_viewmodel.dart';
+import '../../viewmodels/notification_viewmodel.dart';
 import '../../viewmodels/split_viewmodel.dart';
 import '../../viewmodels/theme_viewmodel.dart';
 import '../../viewmodels/transaction_viewmodel.dart';
+import '../../viewmodels/update_viewmodel.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/app_dropdown.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../home/widgets/export_pdf_bottom_sheet.dart';
 import 'manage_categories_page.dart';
+import 'widgets/update_dialog.dart';
 
 /// Settings screen with account profile card, 1-tap theme switcher,
 /// preferences, data export, and sign-out confirmation.
@@ -310,6 +313,40 @@ class SettingsPage extends StatelessWidget {
                 },
               ),
             ),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: semantics.cardBorder,
+            ),
+            Consumer<NotificationViewModel>(
+              builder: (context, notificationVM, _) {
+                final subtitle = !notificationVM.isFirebaseReady
+                    ? 'Split & settlement alerts (Firebase setup required)'
+                    : notificationVM.enabled &&
+                          !notificationVM.permissionGranted
+                    ? 'Permission denied in system settings'
+                    : 'Split additions, settlements, and updates';
+                return SwitchListTile(
+                  secondary: Icon(
+                    Icons.notifications_outlined,
+                    color: theme.colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Push Notifications',
+                    style: TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                  subtitle: Text(subtitle),
+                  value: notificationVM.enabled,
+                  onChanged: notificationVM.isBusy
+                      ? null
+                      : (value) {
+                          AppHaptics.selectionClick(context);
+                          notificationVM.setEnabled(value);
+                        },
+                );
+              },
+            ),
           ],
         ),
         const SizedBox(height: 24),
@@ -443,6 +480,85 @@ class SettingsPage extends StatelessWidget {
                 }
               },
             ),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: semantics.cardBorder,
+            ),
+            Consumer<UpdateViewModel>(
+              builder: (context, updateVM, _) {
+                final release = updateVM.latestRelease;
+                final subtitle = updateVM.isChecking
+                    ? 'Checking GitHub Releases...'
+                    : updateVM.hasUpdate && release != null
+                    ? 'Version ${release.version} is available'
+                    : 'Check GitHub for the latest version';
+                return ListTile(
+                  leading: Icon(
+                    updateVM.hasUpdate
+                        ? Icons.system_update_rounded
+                        : Icons.update_rounded,
+                    color: updateVM.hasUpdate
+                        ? semantics.income
+                        : theme.colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Check for Updates',
+                    style: TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                  subtitle: Text(subtitle),
+                  trailing: updateVM.isChecking
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : updateVM.hasUpdate
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: semantics.income.withValues(alpha: 0.14),
+                            borderRadius: AppRadii.pillBorder,
+                          ),
+                          child: Text(
+                            'NEW',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: semantics.income,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.chevron_right_rounded, size: 20),
+                  onTap: updateVM.isChecking
+                      ? null
+                      : () async {
+                          AppHaptics.selectionClick(context);
+                          final hasUpdate = await updateVM.checkForUpdates(
+                            manual: true,
+                          );
+                          if (!context.mounted) return;
+                          if (hasUpdate) {
+                            await showUpdateDialog(context);
+                          } else {
+                            final msg =
+                                updateVM.errorMessage ??
+                                'You are on the latest version';
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(msg),
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          }
+                        },
+                );
+              },
+            ),
           ],
         ),
         const SizedBox(height: 28),
@@ -504,9 +620,16 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 4),
-            Text(
-              'Expense Tracker v1.3.0',
-              style: TextStyle(fontSize: 11, color: semantics.mutedText),
+            Consumer<UpdateViewModel>(
+              builder: (context, updateVM, _) {
+                final version = updateVM.currentVersion.isNotEmpty
+                    ? updateVM.currentVersion
+                    : '1.4.0';
+                return Text(
+                  'Expense Tracker v$version',
+                  style: TextStyle(fontSize: 11, color: semantics.mutedText),
+                );
+              },
             ),
           ],
         ),
